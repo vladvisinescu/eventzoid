@@ -1,0 +1,9 @@
+{
+  "name": "eventzoid",
+  "version": "0.1.2",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,703 @@
+.workspace-leaf-content[data-type="eventzoid-week"] .view-content.eventzoid {
+  --eventzoid-bg: var(--background-primary);
+  --eventzoid-surface: var(--background-secondary);
+  --eventzoid-text: var(--text-normal);
+  --eventzoid-muted: var(--text-muted);
+  --eventzoid-accent: var(--interactive-accent);
+  --eventzoid-line: color-mix(in srgb, var(--text-normal) 7%, transparent);
+  --eventzoid-hour-height: 52px;
+  --eventzoid-gutter: 51px;
+  background: var(--eventzoid-bg);
+  color: var(--eventzoid-text);
+  container-name: eventzoid-grid;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  font: 12px/1.35 var(--font-interface, system-ui, sans-serif);
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 14px 12px;
+}
+
+.eventzoid-toolbar {
+  align-items: center;
+  display: flex;
+  gap: 18px;
+  min-height: 47px;
+  padding-inline: var(--eventzoid-gutter) 0;
+}
+
+.eventzoid-period,
+.eventzoid-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.eventzoid-period {
+  gap: 13px;
+}
+
+.eventzoid-toolbar h2 {
+  color: var(--eventzoid-text);
+  font-size: 19px;
+  font-weight: 720;
+  line-height: 1.15;
+  margin: 0;
+}
+
+.eventzoid-week-number,
+.eventzoid-zone {
+  color: var(--eventzoid-muted);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+
+.eventzoid-actions {
+  margin-inline-start: auto;
+}
+
+.eventzoid-controls button,
+.eventzoid-current-view {
+  align-items: center;
+  background: var(--eventzoid-surface);
+  border: 0;
+  border-radius: 5px;
+  box-shadow: none;
+  color: var(--eventzoid-muted);
+  display: inline-flex;
+  font-family: inherit;
+  font-size: 12px;
+  height: 24px;
+  justify-content: center;
+  margin: 0;
+  padding: 0 9px;
+}
+
+.eventzoid-controls button:hover {
+  background: var(--background-modifier-hover);
+  color: var(--eventzoid-text);
+}
+
+.eventzoid-controls .eventzoid-icon-button {
+  padding: 0 5px;
+  min-width: 23px;
+}
+
+.eventzoid-icon-button svg {
+  height: 13px;
+  width: 13px;
+}
+
+.eventzoid-controls .eventzoid-current-view {
+  color: var(--text-on-accent);
+  background: var(--eventzoid-accent);
+  font-weight: 700;
+  margin-inline-start: 4px;
+}
+
+.eventzoid-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  outline-offset: -2px;
+}
+
+.eventzoid-table {
+  min-width: 590px;
+}
+
+.eventzoid-row {
+  display: grid;
+  grid-template-columns: var(--eventzoid-gutter) repeat(7, minmax(0, 1fr));
+}
+
+.eventzoid-head {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  background: var(--eventzoid-bg);
+}
+
+.eventzoid-header {
+  min-height: 34px;
+}
+
+.eventzoid-date {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+}
+
+.eventzoid-weekday,
+.eventzoid-all-day-label {
+  color: var(--eventzoid-muted);
+  font-size: 10px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.eventzoid-date-number {
+  align-items: center;
+  border-radius: 50%;
+  display: inline-flex;
+  font-size: 14px;
+  font-weight: 700;
+  height: 21px;
+  justify-content: center;
+  min-width: 21px;
+}
+
+.eventzoid-date.is-today .eventzoid-date-number {
+  background: var(--eventzoid-accent);
+  color: var(--text-on-accent);
+}
+
+.eventzoid-all-day {
+  align-items: stretch;
+  border-bottom: 1px solid var(--eventzoid-line);
+  grid-auto-rows: 18px;
+  min-height: 25px;
+  gap: 1px 2px;
+  padding-block: 0 7px;
+}
+
+.eventzoid-all-day-label {
+  align-self: center;
+  font-size: 9px;
+  grid-column: 1;
+  grid-row: 1;
+  padding-inline-end: 6px;
+  text-align: end;
+}
+
+.eventzoid-body {
+  padding-top: 9px;
+}
+
+.eventzoid-hour {
+  height: var(--eventzoid-hour-height);
+  color: var(--eventzoid-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  padding: 0 9px 0 0;
+  text-align: end;
+}
+
+.eventzoid-day {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--eventzoid-line) 0,
+    var(--eventzoid-line) 1px,
+    transparent 1px,
+    transparent var(--eventzoid-hour-height)
+  );
+  position: relative;
+}
+
+.eventzoid-day.is-today {
+  background-color: color-mix(in srgb, var(--eventzoid-text) 3%, var(--eventzoid-bg));
+  border-radius: 5px;
+}
+
+.eventzoid-band {
+  display: none;
+  position: absolute;
+  inset-inline: 0;
+  top: var(--eventzoid-start);
+  height: var(--eventzoid-duration);
+  background: color-mix(in srgb, var(--text-normal) 2%, transparent);
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.eventzoid-day.is-workday .eventzoid-band {
+  display: block;
+}
+
+.eventzoid-timed {
+  position: absolute;
+  inset: 0;
+}
+
+.eventzoid .eventzoid-event {
+  background: color-mix(in srgb, var(--eventzoid-event-color) 8%, var(--eventzoid-bg));
+  border: 0;
+  border-inline-start: 2px solid var(--eventzoid-event-color);
+  box-shadow: none;
+  box-sizing: border-box;
+  color: color-mix(in srgb, var(--eventzoid-event-color) 60%, var(--eventzoid-text));
+  display: flex;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 630;
+  gap: 1px;
+  justify-content: center;
+  line-height: 1.15;
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: 1px 6px;
+  text-align: start;
+}
+
+.eventzoid .eventzoid-event:hover,
+.eventzoid .eventzoid-event:focus-visible {
+  background: color-mix(in srgb, var(--eventzoid-event-color) 17%, var(--eventzoid-bg));
+}
+
+.eventzoid .eventzoid-pill {
+  align-items: center;
+  background: color-mix(in srgb, var(--eventzoid-event-color) 14%, var(--eventzoid-bg));
+  border-radius: 3px;
+  height: 18px;
+  justify-content: flex-start;
+}
+
+.eventzoid .eventzoid-card {
+  align-items: stretch;
+  border-radius: 5px;
+  flex-direction: column;
+  min-height: 13px;
+  position: absolute;
+}
+
+.eventzoid-event-title,
+.eventzoid-event-time {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eventzoid-event-time {
+  font-size: 10px;
+  font-weight: 450;
+  opacity: 0.78;
+}
+
+.eventzoid-now {
+  background: var(--text-error);
+  display: none;
+  height: 1px;
+  inset-inline: 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: 2;
+}
+
+.eventzoid-day.is-today .eventzoid-now {
+  display: block;
+}
+
+.eventzoid-now::before {
+  background: inherit;
+  border-radius: 50%;
+  content: "";
+  height: 6px;
+  left: -3px;
+  position: absolute;
+  top: -2.5px;
+  width: 6px;
+}
+
+@container eventzoid-grid (max-width: 720px) {
+  .eventzoid-toolbar {
+    gap: 8px;
+    padding-inline-start: 0;
+  }
+
+  .eventzoid-table {
+    min-width: 425px;
+  }
+
+  .eventzoid-zone,
+  .eventzoid-week-number {
+    display: none;
+  }
+
+  .eventzoid-toolbar h2 {
+    font-size: 16px;
+  }
+
+  .eventzoid-date {
+    gap: 2px;
+  }
+
+}
+
+.eventzoid-settings .eventzoid-weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  margin: 0 0 1rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 0.5rem;
+}
+
+.eventzoid-weekdays label,
+.eventzoid-time-settings,
+.eventzoid-time-settings label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.eventzoid-time-settings {
+  gap: 1rem;
+}
+
+.eventzoid-time-settings input {
+  width: 5.5rem;
+}
+
+.eventzoid-save-status {
+  min-height: 1.5em;
+  margin-top: 0.6rem;
+  color: var(--text-muted);
+}
+
+.eventzoid-dialog {
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 9px;
+  color: var(--text-normal);
+  max-height: min(620px, calc(100vh - 45px));
+  padding: 18px 22px;
+  width: min(390px, calc(100vw - 42px));
+}
+
+.eventzoid-dialog::backdrop {
+  background: rgb(0 0 0 / 44%);
+}
+
+.eventzoid-dialog-heading {
+  align-items: flex-start;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.eventzoid-dialog-heading h3 {
+  color: inherit;
+  font-size: 17px;
+  line-height: 1.25;
+  margin: 0;
+}
+
+.eventzoid-dialog p {
+  margin: 0.65em 0;
+  overflow-wrap: anywhere;
+}
+
+.eventzoid-search-input {
+  width: 100%;
+  margin-block: 0.8rem 0.5rem;
+}
+
+.eventzoid-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.eventzoid-search-results button {
+  justify-content: start;
+  min-height: 2rem;
+  padding-inline: 8px;
+  white-space: normal;
+}
+
+.eventzoid-event-form {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.eventzoid-event-form label {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.eventzoid-event-form label[hidden] {
+  display: none;
+}
+
+.eventzoid-event-form label.eventzoid-checkbox {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+
+.eventzoid-form-dates {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.eventzoid-event-form input,
+.eventzoid-event-form select {
+  max-width: 100%;
+}
+
+.eventzoid-form-status:empty {
+  display: none;
+}
+
+.eventzoid-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.eventzoid-status {
+  min-height: 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.eventzoid-status:not(:empty) {
+  padding: 2px var(--eventzoid-gutter) 7px;
+}
+
+.eventzoid-status.is-error {
+  color: var(--text-error);
+}
+
+.eventzoid-controls .is-connected {
+  color: var(--text-success);
+}
+
+.eventzoid-event {
+  --eventzoid-event-color: var(--interactive-accent);
+}
+
+.eventzoid .eventzoid-event.is-shadow {
+  --eventzoid-event-color: var(--text-muted);
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--text-normal) 5%, var(--eventzoid-bg));
+}
+
+.eventzoid .eventzoid-event {
+  justify-content: flex-start;
+  padding: 0;
+}
+
+.eventzoid .eventzoid-card {
+  padding: 2px 6px;
+}
+
+.eventzoid .eventzoid-pill {
+  padding: 0 5px;
+  min-height: 18px;
+}
+
+.eventzoid .eventzoid-event .eventzoid-event-open,
+.eventzoid .eventzoid-card-notes button,
+.eventzoid .eventzoid-note-count button {
+  appearance: none;
+  background: none;
+  border: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  height: auto;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+  text-align: start;
+}
+
+.eventzoid .eventzoid-event .eventzoid-event-open {
+  align-items: flex-start;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+  width: 100%;
+}
+
+.eventzoid-event .eventzoid-event-title,
+.eventzoid-event .eventzoid-event-time {
+  display: block;
+  max-width: 100%;
+}
+
+.eventzoid-card-notes {
+  border-top: 1px solid var(--eventzoid-line);
+  display: grid;
+  flex: 0 0 auto;
+  gap: 1px;
+  margin-top: 2px;
+  padding-top: 2px;
+  color: var(--text-normal);
+}
+
+.eventzoid .eventzoid-card-notes button {
+  display: block;
+  font-size: 10px;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eventzoid .eventzoid-card-notes button:hover,
+.eventzoid .eventzoid-note-count button:hover {
+  text-decoration: underline;
+}
+
+.eventzoid-card .eventzoid-note-count {
+  position: absolute;
+  right: 3px;
+  top: 2px;
+}
+
+.eventzoid-card:has(.eventzoid-note-count) .eventzoid-event-open {
+  padding-inline-end: 22px;
+}
+
+.eventzoid .eventzoid-note-count button {
+  align-items: center;
+  background: var(--background-secondary);
+  border-radius: 3px;
+  color: var(--text-normal);
+  display: flex;
+  font-size: 10px;
+  gap: 2px;
+  line-height: 1;
+  padding: 2px;
+}
+
+.eventzoid-note-count button svg {
+  display: block;
+  width: 10px;
+  height: 10px;
+}
+
+.eventzoid-event-meta {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  color: var(--text-muted);
+  margin: 0.6em 0;
+}
+
+.eventzoid-source-dot {
+  background: var(--eventzoid-event-color, var(--text-muted));
+  border-radius: 50%;
+  flex: 0 0 0.55em;
+  height: 0.55em;
+}
+
+.eventzoid-description {
+  max-height: 11em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.eventzoid-muted {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.eventzoid-client-file {
+  display: grid;
+  gap: 5px;
+  margin: 14px 0;
+}
+
+.eventzoid-client-file input {
+  max-width: 100%;
+}
+
+.eventzoid-form-status:not(:empty) {
+  color: var(--text-error);
+  margin-block: 6px;
+}
+
+.eventzoid-event-form .eventzoid-weekdays {
+  margin: 0;
+}
+
+.eventzoid-event-form .eventzoid-weekdays:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+}
+
+.eventzoid-event-form .eventzoid-weekdays label {
+  align-items: center;
+  display: flex;
+}
+
+.eventzoid-sidebar {
+  padding: 12px;
+}
+
+.eventzoid-sidebar-event {
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  padding: 10px;
+}
+
+.eventzoid-sidebar h3,
+.eventzoid-sidebar h4 {
+  margin: 0 0 5px;
+}
+
+.eventzoid-sidebar-event p,
+.eventzoid-sidebar-event .eventzoid-event-meta {
+  margin-block: 4px;
+}
+
+.eventzoid-note-toolbar {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.eventzoid-sidebar-note-list {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  padding: 0;
+  margin: 7px 0 13px;
+}
+
+.eventzoid-sidebar-note-list button {
+  align-items: center;
+  display: flex;
+  gap: 7px;
+  justify-content: flex-start;
+  text-align: start;
+  width: 100%;
+}
+
+.eventzoid-sidebar-note-list svg {
+  color: var(--text-muted);
+  display: block;
+  height: 13px;
+  width: 13px;
+}
+
+.eventzoid-sidebar-note-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

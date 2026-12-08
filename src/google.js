@@ -1,0 +1,299 @@
+const { createHash, randomBytes } = require("node:crypto");
+const { createServer } = require("node:http");
+const { shell } = require("electron");
+const { requestUrl } = require("obsidian");
+
+const GOOGLE_SETUP_URL = "https://console.cloud.google.com/auth/overview/personal";
+const CALENDAR_API_SETUP = "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com";
+const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
+const TOKEN_URL = "https://oauth2.googleapis.com/token";
+const API = "https://www.googleapis.com/calendar/v3/";
+const KEY = "eventzoid-google";
+const SCOPES = ["calendar.calendarlist.readonly", "calendar.events.readonly"]
+  .map((scope) => "https://www.googleapis.com/auth/" + scope);
+
+function parseGoogleClient(raw) {
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    throw new Error("Choose the Desktop app JSON downloaded from Google Cloud.");
+  }
+  const client = data?.installed;
+  if (typeof client?.client_id !== "string" ||
+      !/^[a-z0-9._-]+\.apps\.googleusercontent\.com$/i.test(client.client_id)) {
+    throw new Error("This file is not a Google Desktop app registration.");
+  }
+  return {
+    clientId: client.client_id,
+    clientSecret: typeof client.client_secret === "string" ? client.client_secret : "",
+  };
+}
+
+function openBrowser(url) {
+  return shell.openExternal(url);
+}
+
+function tokenFields(client) {
+  const fields = { client_id: client.clientId };
+  if (client.clientSecret) fields.client_secret = client.clientSecret;
+  return fields;
+}
+
+function readJson(response) {
+  try {
+    return response.json;
+  } catch {
+    return null;
+  }
+}
+
+function calendarAccessError(response, path) {
+  const error = readJson(response)?.error;
+  const details = Array.isArray(error?.details) ? error.details : [];
+  const legacy = Array.isArray(error?.errors) ? error.errors : [];
+  const reasons = [...details, ...legacy].map((item) => item?.reason)
+    .filter((reason) => typeof reason === "string" && /^[A-Za-z0-9_]{1,60}$/.test(reason));
+  const serviceDisabled = details.find((detail) => detail?.reason === "SERVICE_DISABLED");
+  if (serviceDisabled || reasons.includes("accessNotConfigured")) {
+    const project = /^projects\/(\d+)$/.exec(serviceDisabled?.metadata?.consumer ?? "")?.[1]
+      ?? /\bproject (\d{5,20})\b/i.exec(typeof error?.message === "string" ? error.message : "")?.[1];
+    return new Error("Google Calendar API is disabled" + (project ? " in project " + project : " in your Google Cloud project")
+      + ". Enable it in that project, then refresh EventZoid.");
+  }
+  if (reasons.includes("ACCESS_TOKEN_SCOPE_INSUFFICIENT") || reasons.includes("insufficientPermissions")) {
+    return new Error("Google did not grant the required Calendar read permission. Disconnect and sign in again.");
+  }
+  if (["RATE_LIMIT_EXCEEDED", "rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"].some((reason) => reasons.includes(reason))) {
+    return new Error("Google Calendar is rate limiting requests. Wait a moment, then refresh EventZoid.");
+  }
+  const action = path === "users/me/calendarList" ? "the calendar list" : "events from one of the selected calendars";
+  const code = reasons[0] ? " (" + reasons[0] + ")" : " (HTTP 403)";
+  return new Error("Google refused access to " + action + code + ".");
+}
+
+async function tokenRequest(parameters) {
+  let response;
+  try {
+    response = await requestUrl({
+      url: TOKEN_URL,
+      method: "POST",
+      contentType: "application/x-www-form-urlencoded",
+      body: new URLSearchParams(parameters).toString(),
+      throw: false,
+    });
+  } catch {
+    throw new Error("EventZoid could not reach Google. Check your connection and try again.");
+  }
+  const data = readJson(response);
+  if (!data || response.status >= 400 || typeof data.access_token !== "string") {
+    const errors = {
+      invalid_grant: "Google declined or expired this sign-in. Please sign in again.",
+      invalid_client: "Google rejected this client. Check the Desktop app JSON and try again.",
+    };
+    throw new Error(errors[data?.error] ?? "Google could not finish sign-in. Please try again.");
+  }
+  if (typeof data.scope === "string") {
+    const granted = data.scope.split(/\s+/);
+    if (!SCOPES.every((scope) => granted.includes(scope))) {
+      throw new Error("Allow both requested read-only Calendar permissions and try again.");
+    }
+  }
+  return data;
+}
+
+class GoogleCalendar {
+  constructor(secretStorage) {
+    this.secrets = secretStorage;
+    this.generation = 0;
+    this.session = null;
+    this.refreshing = null;
+    this.cancelCallback = null;
+  }
+
+  credentials() {
+    try {
+      const credentials = JSON.parse(this.secrets.getSecret(KEY));
+      if (credentials?.clientId && credentials.refreshToken) return credentials;
+    } catch {}
+    return null;
+  }
+
+  connected() { return Boolean(this.credentials()); }
+
+  acceptToken(token) {
+    this.session = {
+      token: token.access_token,
+      expires: Date.now() + (Number(token.expires_in) || 3600) * 1000,
+    };
+  }
+
+  async signIn(client) {
+    this.cancelSignIn();
+    const generation = this.generation;
+    const state = randomBytes(32).toString("base64url");
+    const verifier = randomBytes(48).toString("base64url");
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const result = await this.authorizationCode(client, state, challenge);
+    const token = await tokenRequest({
+      ...tokenFields(client), grant_type: "authorization_code", code: result.code,
+      redirect_uri: result.redirect, code_verifier: verifier,
+    });
+    if (generation !== this.generation) throw new Error("Sign-in was cancelled.");
+    if (!token.refresh_token) throw new Error("Google did not provide continued access. Sign in again and approve the request.");
+    this.secrets.setSecret(KEY, JSON.stringify({ ...client, refreshToken: token.refresh_token }));
+    this.acceptToken(token);
+  }
+
+  authorizationCode(client, state, challenge) {
+    return new Promise((resolve, reject) => {
+      let redirect;
+      let completed = false;
+      const finish = (error, code) => {
+        if (completed) return;
+        completed = true;
+        clearTimeout(timeout);
+        this.cancelCallback = null;
+        server.close();
+        if (error) reject(error);
+        else resolve({ code, redirect });
+      };
+      const server = createServer({ headersTimeout: 10000, requestTimeout: 10000 }, (req, res) => {
+        const parameters = new URLSearchParams(req.url?.startsWith("/?") ? req.url.slice(2) : "");
+        res.setHeader("Content-Type", "text/plain; charset=utf-8");
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("Referrer-Policy", "no-referrer");
+        if (req.method !== "GET" || parameters.get("state") !== state) {
+          res.writeHead(400).end("This is not the active EventZoid sign-in.");
+          return;
+        }
+        const code = parameters.get("code");
+        if (parameters.get("error") || !code) {
+          res.writeHead(400).end("Sign-in was cancelled. Return to EventZoid to try again.");
+          finish(new Error("Google sign-in was cancelled."));
+          return;
+        }
+        res.end("Google authorization received. You can close this tab and return to EventZoid.");
+        finish(null, code);
+      });
+      const timeout = setTimeout(() => finish(new Error("Google sign-in timed out. Please try again.")), 300000);
+      this.cancelCallback = () => finish(new Error("Sign-in was cancelled."));
+      server.once("error", () => finish(new Error("EventZoid could not open the local sign-in callback.")));
+      server.listen(0, "127.0.0.1", () => {
+        redirect = "http://127.0.0.1:" + server.address().port;
+        const params = new URLSearchParams({
+          client_id: client.clientId, response_type: "code", redirect_uri: redirect,
+          scope: SCOPES.join(" "), access_type: "offline", prompt: "consent select_account",
+          state, code_challenge: challenge, code_challenge_method: "S256",
+        });
+        openBrowser(AUTH_URL + "?" + params)
+          .catch(() => finish(new Error("Could not open your browser for Google sign-in.")));
+      });
+    });
+  }
+
+  cancelSignIn() {
+    this.generation++;
+    this.cancelCallback?.();
+  }
+
+  async accessToken() {
+    if (this.session && this.session.expires - Date.now() > 60000) return this.session.token;
+    if (!this.refreshing) {
+      const generation = this.generation;
+      const credentials = this.credentials();
+      if (!credentials) throw new Error("Sign in to Google to see your calendars.");
+      const work = tokenRequest({
+        ...tokenFields(credentials), grant_type: "refresh_token", refresh_token: credentials.refreshToken,
+      }).then((response) => {
+        if (generation !== this.generation) throw new Error("The Google connection changed. Refresh the calendar.");
+        if (response.refresh_token) {
+          this.secrets.setSecret(KEY, JSON.stringify({ ...credentials, refreshToken: response.refresh_token }));
+        }
+        this.acceptToken(response);
+        return this.session.token;
+      });
+      this.refreshing = work;
+      try {
+        return await work;
+      } finally {
+        if (this.refreshing === work) this.refreshing = null;
+      }
+    }
+    return this.refreshing;
+  }
+
+  async get(path, parameters) {
+    const generation = this.generation;
+    const url = API + path + "?" + new URLSearchParams(parameters);
+    const send = async (token) => requestUrl({
+      url, headers: { Authorization: "Bearer " + token }, throw: false,
+    });
+    let token = await this.accessToken();
+    let response = await send(token);
+    if (response.status === 401 && generation === this.generation) {
+      if (this.session?.token === token) this.session = null;
+      token = await this.accessToken();
+      response = await send(token);
+    }
+    if (generation !== this.generation) throw new Error("The Google connection changed. Refresh the calendar.");
+    if (response.status === 403) {
+      throw calendarAccessError(response, path);
+    }
+    if (response.status >= 400) throw new Error("Google Calendar could not provide these events. Refresh to try again.");
+    const json = readJson(response);
+    if (!json) throw new Error("Google Calendar returned an unreadable response.");
+    return json;
+  }
+
+  async allPages(path, parameters) {
+    const items = [];
+    let pageToken;
+    const seen = new Set();
+    do {
+      const page = await this.get(path, { ...parameters, ...(pageToken ? { pageToken } : {}) });
+      if (Array.isArray(page.items)) items.push(...page.items);
+      pageToken = page.nextPageToken;
+      if (pageToken && seen.has(pageToken)) throw new Error("Google Calendar returned a repeated results page.");
+      seen.add(pageToken);
+    } while (pageToken);
+    return items;
+  }
+
+  async weekEvents(first, lastExclusive) {
+    const lists = await this.allPages("users/me/calendarList", {
+      minAccessRole: "reader", maxResults: "250",
+      fields: "nextPageToken,items(id,summary,summaryOverride,backgroundColor,selected,primary)",
+    });
+    const selected = lists.filter((calendar) => calendar.id && (calendar.primary || calendar.selected));
+    const timeMin = first.toISOString();
+    const timeMax = lastExclusive.toISOString();
+    const events = [];
+    for (let offset = 0; offset < selected.length; offset += 4) {
+      const batch = await Promise.all(selected.slice(offset, offset + 4).map(async (source) => ({
+        source,
+        items: await this.allPages("calendars/" + encodeURIComponent(source.id) + "/events", {
+          timeMin, timeMax, singleEvents: "true", showDeleted: "false", maxResults: "250",
+          fields: "nextPageToken,items(id,status,summary,start,end,description,location,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),attendees(self,responseStatus))",
+        }),
+      })));
+      events.push(...batch);
+    }
+    return events;
+  }
+
+  disconnect() {
+    this.cancelSignIn();
+    this.session = null;
+    this.refreshing = null;
+    this.secrets.setSecret(KEY, "");
+  }
+
+  dispose() {
+    this.cancelSignIn();
+    this.session = null;
+    this.refreshing = null;
+  }
+}
+
+module.exports = { GoogleCalendar, parseGoogleClient, openBrowser, GOOGLE_SETUP_URL, CALENDAR_API_SETUP };
