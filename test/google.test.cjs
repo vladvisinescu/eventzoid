@@ -15,6 +15,9 @@ test("Google login validates the callback and reads only opted-in calendars", as
   let callback;
   let authorize;
   const requests = [];
+  let eventPosts = 0;
+  let declineWrite = false;
+  let candidateAccount = "original@example.invalid";
   const allowedScopes = ["calendar.calendarlist.readonly", "calendar.events.readonly"];
   const module = { exports: {} };
 
@@ -48,10 +51,26 @@ test("Google login validates the callback and reads only opted-in calendars", as
           assert.equal(body.get("redirect_uri"), authorize.searchParams.get("redirect_uri"));
           assert.equal(createHash("sha256").update(body.get("code_verifier")).digest("base64url"),
             authorize.searchParams.get("code_challenge"));
-          return { status: 200, json: { access_token: "mock-access", refresh_token: "mock-refresh", expires_in: 3600 } };
+          const scope = declineWrite ? allowedScopes.map((name) => "https://www.googleapis.com/auth/" + name).join(" ")
+            : authorize.searchParams.get("scope");
+          const accessToken = scope.endsWith("/calendar.events") ? "mock-write" : "mock-access";
+          return { status: 200, json: { access_token: accessToken, refresh_token: "mock-refresh-" + accessToken, expires_in: 3600, scope } };
         }
-        assert.equal(options.headers.Authorization, "Bearer mock-access");
+        if (url.pathname.endsWith("/calendarList/primary")) {
+          const id = options.headers.Authorization === "Bearer mock-write" ? candidateAccount : "original@example.invalid";
+          return { status: 200, json: { id } };
+        }
+        assert.ok(["Bearer mock-access", "Bearer mock-write"].includes(options.headers.Authorization));
+        if (options.method === "POST") {
+          assert.equal(url.pathname, "/calendar/v3/calendars/shared%40example.invalid/events");
+          assert.equal(options.contentType, "application/json");
+          const event = JSON.parse(options.body);
+          assert.equal(event.id, "abc123456");
+          assert.deepEqual(event.recurrence, ["RRULE:FREQ=WEEKLY;BYDAY=MO,WE"]);
+          return ++eventPosts === 1 ? { status: 200, json: event } : { status: 409, json: {} };
+        }
         assert.ok(!options.method || options.method === "GET");
+        if (url.pathname.endsWith("/events/abc123456")) return { status: 200, json: { id: "abc123456" } };
         if (url.pathname.endsWith("/calendarList")) {
           if (url.searchParams.has("pageToken")) return {
             status: 200, json: { items: [{ id: "secondary", selected: true }] },
@@ -68,7 +87,7 @@ test("Google login validates the callback and reads only opted-in calendars", as
     return require(name);
   }
   new Function("require", "module", source)(mockRequire, module);
-  const { GoogleCalendar, parseGoogleClient } = module.exports;
+  const { GoogleCalendar, googleCalendarVisible, parseGoogleClient } = module.exports;
   assert.throws(() => parseGoogleClient('{"web":{"client_id":"test"}}'), /Desktop app/);
   const client = parseGoogleClient('{"installed":{"client_id":"eventzoid-test.apps.googleusercontent.com"}}');
   const google = new GoogleCalendar(secrets);
@@ -92,10 +111,57 @@ test("Google login validates the callback and reads only opted-in calendars", as
   await login;
   assert.equal(google.connected(), true);
 
-  const calendars = await google.weekEvents(new Date("2026-12-07T00:00:00+01:00"), new Date("2026-12-14T00:00:00+01:00"));
+  const first = new Date("2026-12-07T00:00:00+01:00");
+  const end = new Date("2026-12-14T00:00:00+01:00");
+  const allCalendars = await google.listCalendars();
+  assert.deepEqual(allCalendars.map((entry) => entry.id), ["primary", "hidden", "secondary"]);
+  const calendars = await google.weekEvents(first, end, allCalendars.filter((entry) => googleCalendarVisible(entry, {})));
   assert.deepEqual(calendars.map((entry) => entry.source.id), ["primary", "secondary"]);
   assert.equal(requests.filter((entry) => entry.method === "POST").length, 1);
   assert.ok(!requests.some((entry) => entry.url.includes("/hidden/events")));
+  const before = requests.length;
+  const choices = { primary: false, secondary: false, hidden: true };
+  const visible = await google.weekEvents(first, end, allCalendars.filter((entry) => googleCalendarVisible(entry, choices)));
+  assert.deepEqual(visible.map((entry) => entry.source.id), ["hidden"]);
+  assert.equal(requests.length, before + 1);
+  assert.deepEqual(await google.weekEvents(first, end, []), []);
+  assert.equal(requests.length, before + 1);
+  const draft = { id: "abc123456", recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO,WE"] };
+  await assert.rejects(google.createEvent("shared@example.invalid", draft), /Enable Google event creation/);
+  const waitForChooser = async (previous) => {
+    for (let attempt = 0; attempt < 10 && authorize === previous; attempt++) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    assert.notEqual(authorize, previous);
+  };
+  declineWrite = true;
+  let previous = authorize;
+  const denied = assert.rejects(google.enableEventCreation(), /did not grant permission/);
+  await waitForChooser(previous);
+  assert.equal(respond({ state: authorize.searchParams.get("state"), code: "example-authorization-code" }), 200);
+  await denied;
+  assert.equal(google.connected(), true);
+  assert.equal(google.canCreateEvents(), false);
+  declineWrite = false;
+  candidateAccount = "another@example.invalid";
+  const originalCredentials = [...values.values()];
+  previous = authorize;
+  const wrongAccount = assert.rejects(google.enableEventCreation(), /same Google account/);
+  await waitForChooser(previous);
+  assert.equal(respond({ state: authorize.searchParams.get("state"), code: "example-authorization-code" }), 200);
+  await wrongAccount;
+  assert.deepEqual([...values.values()], originalCredentials);
+  assert.equal(await google.accessToken(), "mock-access");
+  candidateAccount = "original@example.invalid";
+  previous = authorize;
+  const upgraded = google.enableEventCreation();
+  await waitForChooser(previous);
+  assert.equal(authorize.searchParams.get("scope"), "https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events");
+  assert.equal(respond({ state: authorize.searchParams.get("state"), code: "example-authorization-code" }), 200);
+  await upgraded;
+  assert.equal(google.canCreateEvents(), true);
+  assert.equal((await google.createEvent("shared@example.invalid", draft)).id, draft.id);
+  assert.equal((await google.createEvent("shared@example.invalid", draft)).id, draft.id);
   google.disconnect();
   assert.equal(google.connected(), false);
 });

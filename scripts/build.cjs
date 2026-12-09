@@ -11,7 +11,9 @@ function bundleModule(name) {
 
 fs.mkdirSync(target, { recursive: true });
 fs.writeFileSync(path.join(target, "main.js"), [
-  '"use strict";', bundleModule("calendar"), bundleModule("google"), read("main.js"),
+  '"use strict";', bundleModule("calendar"), bundleModule("google"), bundleModule("scratch"), bundleModule("weather"),
+  bundleModule("habits"), bundleModule("journal"), bundleModule("day"),
+  bundleModule("assist"), read("main.js"),
 ].join("\n\n"));
 for (const file of ["manifest.json", "styles.css"]) {
   fs.copyFileSync(path.join(root, file), path.join(target, file));

@@ -8,9 +8,15 @@ const CALENDAR_API_SETUP = "https://console.cloud.google.com/apis/library/calend
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const API = "https://www.googleapis.com/calendar/v3/";
+const PRIMARY_CALENDAR = "users/me/calendarList/primary";
 const KEY = "eventzoid-google";
-const SCOPES = ["calendar.calendarlist.readonly", "calendar.events.readonly"]
-  .map((scope) => "https://www.googleapis.com/auth/" + scope);
+const SCOPE_BASE = "https://www.googleapis.com/auth/";
+const CALENDAR_LIST_SCOPE = SCOPE_BASE + "calendar.calendarlist.readonly";
+const EVENT_READ_SCOPE = SCOPE_BASE + "calendar.events.readonly";
+const EVENT_WRITE_SCOPE = SCOPE_BASE + "calendar.events";
+const READ_SCOPES = [CALENDAR_LIST_SCOPE, EVENT_READ_SCOPE];
+const CREATE_SCOPES = [CALENDAR_LIST_SCOPE, EVENT_WRITE_SCOPE];
+const CREATION_UNCONFIRMED = "Google could not confirm the event was created. Retry with the same details to avoid a duplicate.";
 
 function parseGoogleClient(raw) {
   let data;
@@ -32,6 +38,14 @@ function parseGoogleClient(raw) {
 
 function openBrowser(url) {
   return shell.openExternal(url);
+}
+
+function googleCalendarVisible(calendar, overrides) {
+  return Object.hasOwn(overrides, calendar.id) ? overrides[calendar.id] : Boolean(calendar.primary || calendar.selected);
+}
+
+function googleCalendarWritable(calendar) {
+  return ["owner", "writer", "writerWithoutPrivateAccess"].includes(calendar.accessRole);
 }
 
 function tokenFields(client) {
@@ -72,7 +86,7 @@ function calendarAccessError(response, path) {
   return new Error("Google refused access to " + action + code + ".");
 }
 
-async function tokenRequest(parameters) {
+async function tokenRequest(parameters, scopes) {
   let response;
   try {
     response = await requestUrl({
@@ -95,8 +109,10 @@ async function tokenRequest(parameters) {
   }
   if (typeof data.scope === "string") {
     const granted = data.scope.split(/\s+/);
-    if (!SCOPES.every((scope) => granted.includes(scope))) {
-      throw new Error("Allow both requested read-only Calendar permissions and try again.");
+    if (!scopes.every((scope) => granted.includes(scope) || (scope === EVENT_READ_SCOPE && granted.includes(EVENT_WRITE_SCOPE)))) {
+      throw new Error(scopes.includes(EVENT_WRITE_SCOPE)
+        ? "Google did not grant permission to create events. Your existing connection is still available."
+        : "Allow both requested read-only Calendar permissions and try again.");
     }
   }
   return data;
@@ -121,6 +137,19 @@ class GoogleCalendar {
 
   connected() { return Boolean(this.credentials()); }
 
+  canCreateEvents() { return this.credentials()?.canCreateEvents === true; }
+
+  async enableEventCreation() {
+    const credentials = this.credentials();
+    if (!credentials) throw new Error("Connect Google Calendar first.");
+    const generation = this.generation;
+    const { id } = await this.get(PRIMARY_CALENDAR, { fields: "id" });
+    if (generation !== this.generation) throw new Error("The Google connection changed. Try again.");
+    if (typeof id !== "string" || !id) throw new Error("Could not identify your connected Google account.");
+    const { clientId, clientSecret } = credentials;
+    return this.signIn({ clientId, clientSecret }, id);
+  }
+
   acceptToken(token) {
     this.session = {
       token: token.access_token,
@@ -128,24 +157,41 @@ class GoogleCalendar {
     };
   }
 
-  async signIn(client) {
+  async signIn(client, expectedCalendarId = null) {
     this.cancelSignIn();
     const generation = this.generation;
     const state = randomBytes(32).toString("base64url");
     const verifier = randomBytes(48).toString("base64url");
     const challenge = createHash("sha256").update(verifier).digest("base64url");
-    const result = await this.authorizationCode(client, state, challenge);
+    const canCreateEvents = expectedCalendarId !== null;
+    const scopes = canCreateEvents ? CREATE_SCOPES : READ_SCOPES;
+    const result = await this.authorizationCode(client, state, challenge, scopes);
     const token = await tokenRequest({
       ...tokenFields(client), grant_type: "authorization_code", code: result.code,
       redirect_uri: result.redirect, code_verifier: verifier,
-    });
+    }, scopes);
     if (generation !== this.generation) throw new Error("Sign-in was cancelled.");
     if (!token.refresh_token) throw new Error("Google did not provide continued access. Sign in again and approve the request.");
-    this.secrets.setSecret(KEY, JSON.stringify({ ...client, refreshToken: token.refresh_token }));
+    if (canCreateEvents) {
+      let candidate;
+      try {
+        const response = await requestUrl({
+          url: API + PRIMARY_CALENDAR + "?fields=id",
+          headers: { Authorization: "Bearer " + token.access_token }, throw: false,
+        });
+        if (response.status < 400) candidate = readJson(response)?.id;
+      } catch {}
+      if (generation !== this.generation) throw new Error("Sign-in was cancelled.");
+      if (!candidate) throw new Error("Could not verify the selected Google account. Your existing connection is still available.");
+      if (candidate !== expectedCalendarId) {
+        throw new Error("Choose the same Google account that is already connected to EventZoid.");
+      }
+    }
+    this.secrets.setSecret(KEY, JSON.stringify({ ...client, refreshToken: token.refresh_token, canCreateEvents }));
     this.acceptToken(token);
   }
 
-  authorizationCode(client, state, challenge) {
+  authorizationCode(client, state, challenge, scopes) {
     return new Promise((resolve, reject) => {
       let redirect;
       let completed = false;
@@ -183,7 +229,7 @@ class GoogleCalendar {
         redirect = "http://127.0.0.1:" + server.address().port;
         const params = new URLSearchParams({
           client_id: client.clientId, response_type: "code", redirect_uri: redirect,
-          scope: SCOPES.join(" "), access_type: "offline", prompt: "consent select_account",
+          scope: scopes.join(" "), access_type: "offline", prompt: "consent select_account",
           state, code_challenge: challenge, code_challenge_method: "S256",
         });
         openBrowser(AUTH_URL + "?" + params)
@@ -205,7 +251,7 @@ class GoogleCalendar {
       if (!credentials) throw new Error("Sign in to Google to see your calendars.");
       const work = tokenRequest({
         ...tokenFields(credentials), grant_type: "refresh_token", refresh_token: credentials.refreshToken,
-      }).then((response) => {
+      }, credentials.canCreateEvents ? CREATE_SCOPES : READ_SCOPES).then((response) => {
         if (generation !== this.generation) throw new Error("The Google connection changed. Refresh the calendar.");
         if (response.refresh_token) {
           this.secrets.setSecret(KEY, JSON.stringify({ ...credentials, refreshToken: response.refresh_token }));
@@ -223,12 +269,22 @@ class GoogleCalendar {
     return this.refreshing;
   }
 
-  async get(path, parameters) {
+  get(path, parameters) { return this.request(path, parameters); }
+
+  async request(path, parameters, body) {
     const generation = this.generation;
     const url = API + path + "?" + new URLSearchParams(parameters);
-    const send = async (token) => requestUrl({
-      url, headers: { Authorization: "Bearer " + token }, throw: false,
-    });
+    const send = async (token) => {
+      try {
+        return await requestUrl({
+          url, headers: { Authorization: "Bearer " + token }, throw: false,
+          ...(body && { method: "POST", contentType: "application/json", body: JSON.stringify(body) }),
+        });
+      } catch (error) {
+        if (body) throw new Error(CREATION_UNCONFIRMED);
+        throw error;
+      }
+    };
     let token = await this.accessToken();
     let response = await send(token);
     if (response.status === 401 && generation === this.generation) {
@@ -237,8 +293,14 @@ class GoogleCalendar {
       response = await send(token);
     }
     if (generation !== this.generation) throw new Error("The Google connection changed. Refresh the calendar.");
+    if (body && response.status === 409) return this.get(path + "/" + encodeURIComponent(body.id), {});
     if (response.status === 403) {
+      if (body) throw new Error("Google refused to create the event. Check your permission to write to this calendar.");
       throw calendarAccessError(response, path);
+    }
+    if (body && response.status >= 400) {
+      throw new Error(response.status === 400 ? "Google rejected these event details. Check the date and recurrence."
+        : CREATION_UNCONFIRMED);
     }
     if (response.status >= 400) throw new Error("Google Calendar could not provide these events. Refresh to try again.");
     const json = readJson(response);
@@ -260,21 +322,29 @@ class GoogleCalendar {
     return items;
   }
 
-  async weekEvents(first, lastExclusive) {
+  async listCalendars() {
     const lists = await this.allPages("users/me/calendarList", {
       minAccessRole: "reader", maxResults: "250",
-      fields: "nextPageToken,items(id,summary,summaryOverride,backgroundColor,selected,primary)",
+      fields: "nextPageToken,items(id,summary,summaryOverride,backgroundColor,selected,primary,accessRole)",
     });
-    const selected = lists.filter((calendar) => calendar.id && (calendar.primary || calendar.selected));
+    return lists.filter((calendar) => typeof calendar?.id === "string" && calendar.id);
+  }
+
+  async createEvent(calendarId, event) {
+    if (!this.canCreateEvents()) throw new Error("Enable Google event creation first.");
+    return this.request("calendars/" + encodeURIComponent(calendarId) + "/events", {}, event);
+  }
+
+  async weekEvents(first, lastExclusive, calendars) {
     const timeMin = first.toISOString();
     const timeMax = lastExclusive.toISOString();
     const events = [];
-    for (let offset = 0; offset < selected.length; offset += 4) {
-      const batch = await Promise.all(selected.slice(offset, offset + 4).map(async (source) => ({
+    for (let offset = 0; offset < calendars.length; offset += 4) {
+      const batch = await Promise.all(calendars.slice(offset, offset + 4).map(async (source) => ({
         source,
         items: await this.allPages("calendars/" + encodeURIComponent(source.id) + "/events", {
           timeMin, timeMax, singleEvents: "true", showDeleted: "false", maxResults: "250",
-          fields: "nextPageToken,items(id,status,summary,start,end,description,location,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),attendees(self,responseStatus))",
+          fields: "nextPageToken,items(id,status,summary,start,end,recurringEventId,originalStartTime,description,location,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),attendees(self,responseStatus))",
         }),
       })));
       events.push(...batch);
@@ -296,4 +366,4 @@ class GoogleCalendar {
   }
 }
 
-module.exports = { GoogleCalendar, parseGoogleClient, openBrowser, GOOGLE_SETUP_URL, CALENDAR_API_SETUP };
+module.exports = { GoogleCalendar, googleCalendarVisible, googleCalendarWritable, parseGoogleClient, openBrowser, GOOGLE_SETUP_URL, CALENDAR_API_SETUP };
