@@ -45,13 +45,13 @@ class ScratchView extends MarkdownView {
     const toolbar = this.contentEl.createDiv("eventzoid-scratch-toolbar");
     const actions = toolbar.createDiv("eventzoid-scratch-actions");
     this.newCanvasButton = actions.createEl("button", {
-      cls: "mod-cta eventzoid-scratch-new", attr: { type: "button" },
+      cls: "eventzoid-cta", attr: { type: "button" },
     });
     setIcon(this.newCanvasButton.createSpan({ attr: { "aria-hidden": "true" } }), "layout-dashboard");
     this.newCanvasButton.createSpan({ text: "New canvas" });
     this.newCanvasButton.addEventListener("click", () => this.createCanvas());
     this.newButton = actions.createEl("button", {
-      cls: "mod-cta eventzoid-scratch-new", attr: { type: "button" },
+      cls: "eventzoid-cta", attr: { type: "button" },
     });
     setIcon(this.newButton.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     this.newButton.createSpan({ text: "New memo" });

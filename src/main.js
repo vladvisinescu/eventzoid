@@ -573,7 +573,7 @@ class EventZoidView extends ItemView {
     const refresh = this.iconButton(modelRow, "Refresh model list", "refresh-cw", () => loadModels(picker.value));
     const status = popover.createEl("p", { cls: "eventzoid-muted", attr: { role: "status" } });
     const buttons = popover.createDiv("eventzoid-assist-actions");
-    const summarize = buttons.createEl("button", { text: "Sum week", cls: "mod-cta", attr: { type: "button" } });
+    const summarize = buttons.createEl("button", { text: "Sum week", cls: "eventzoid-cta", attr: { type: "button" } });
     for (const text of ["Action 2", "Action 3"]) {
       buttons.createEl("button", { text, attr: { type: "button", title: "Coming soon" } }).disabled = true;
     }
@@ -646,7 +646,7 @@ class EventZoidView extends ItemView {
         }
       });
     }
-    const save = form.createEl("button", { text: "Save model settings", cls: "mod-cta", attr: { type: "submit" } });
+    const save = form.createEl("button", { text: "Save model settings", cls: "eventzoid-cta", attr: { type: "submit" } });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       save.disabled = true;
@@ -907,7 +907,7 @@ class EventZoidView extends ItemView {
     const { startDate, readFields } = this.plugin.eventEditorFor(this).eventFields(form);
     const repeats = this.plugin.eventEditorFor(this).repeatFields(form, null, startDate, true);
     const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
-    const save = form.createEl("button", { text: "Create Google event", cls: "mod-cta", attr: { type: "submit" } });
+    const save = form.createEl("button", { text: "Create Google event", cls: "eventzoid-cta", attr: { type: "submit" } });
     let submission;
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -949,7 +949,7 @@ class EventZoidView extends ItemView {
   renderGooglePermissions(dialog, panel, onAuthorized) {
     const connection = this.plugin.google;
     panel.createEl("p", { text: "Continue with the same Google account to enable writing to calendars you can edit." });
-    const button = panel.createEl("button", { text: "Continue to Google", cls: "mod-cta", attr: { type: "button" } });
+    const button = panel.createEl("button", { text: "Continue to Google", cls: "eventzoid-cta", attr: { type: "button" } });
     const status = panel.createDiv({ cls: "eventzoid-form-status", attr: { role: "status" } });
     let authorizing = false;
     dialog.addEventListener("close", () => { if (authorizing) connection.cancelSignIn(); });
@@ -986,7 +986,7 @@ class EventZoidView extends ItemView {
     const connection = this.plugin.google;
     if (!connection.connected()) {
       dialog.createEl("p", { text: "Connect Google Calendar to choose which calendars to show." });
-      dialog.createEl("button", { text: "Connect Google Calendar", cls: "mod-cta", attr: { type: "button" } })
+      dialog.createEl("button", { text: "Connect Google Calendar", cls: "eventzoid-cta", attr: { type: "button" } })
         .addEventListener("click", () => this.openAccount());
       dialog.showModal();
       return;
@@ -1018,7 +1018,7 @@ class EventZoidView extends ItemView {
         return { id: calendar.id, checkbox, visible };
       });
       const actions = form.createDiv("eventzoid-dialog-actions");
-      const save = actions.createEl("button", { text: "Apply", cls: "mod-cta", attr: { type: "submit" } });
+      const save = actions.createEl("button", { text: "Apply", cls: "eventzoid-cta", attr: { type: "submit" } });
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
         if (save.disabled) return;
@@ -1102,7 +1102,7 @@ class EventZoidView extends ItemView {
       });
     }
     const actions = dialog.createDiv("eventzoid-dialog-actions");
-    actions.createEl("button", { text: "New task calendar", cls: "mod-cta", attr: { type: "button" } })
+    actions.createEl("button", { text: "New task calendar", cls: "eventzoid-cta", attr: { type: "button" } })
       .addEventListener("click", () => this.plugin.eventEditorFor(this).createTaskCalendar(() => this.openCalendars()));
     const count = this.plugin.shadows.length;
     if (count) {
@@ -1120,7 +1120,7 @@ class EventZoidView extends ItemView {
     form.createEl("p", { text: "Move existing shadow events into a task calendar. Repeats and linked notes carry over." });
     const calendarChoice = this.plugin.eventEditorFor(this).taskCalendarPicker(form, calendarId);
     const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
-    const save = form.createEl("button", { text: "Import events", cls: "mod-cta", attr: { type: "submit" } });
+    const save = form.createEl("button", { text: "Import events", cls: "eventzoid-cta", attr: { type: "submit" } });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (save.disabled) return;
@@ -1189,7 +1189,7 @@ class EventZoidView extends ItemView {
     city.required = true;
     city.minLength = 2;
     const actions = form.createDiv("eventzoid-dialog-actions");
-    const find = actions.createEl("button", { text: "Find city", cls: "mod-cta", attr: { type: "submit" } });
+    const find = actions.createEl("button", { text: "Find city", cls: "eventzoid-cta", attr: { type: "submit" } });
     if (location) {
       actions.createEl("button", { text: "Turn off weather", attr: { type: "button" } }).addEventListener("click", async () => {
         try {
@@ -1249,7 +1249,7 @@ class EventZoidView extends ItemView {
         actions.createEl("button", { text: "Enable Google write access", attr: { type: "button" } })
           .addEventListener("click", () => this.openGooglePermissions());
       }
-      actions.createEl("button", { text: "Refresh Google events", cls: "mod-cta", attr: { type: "button" } })
+      actions.createEl("button", { text: "Refresh Google events", cls: "eventzoid-cta", attr: { type: "button" } })
         .addEventListener("click", () => { dialog.close(); this.plugin.reloadGoogle(); });
       actions.createEl("button", { text: "Disconnect Google", attr: { type: "button" } })
         .addEventListener("click", () => {
@@ -1274,7 +1274,7 @@ class EventZoidView extends ItemView {
     const fileLabel = panel.createEl("label", { cls: "eventzoid-client-file" });
     fileLabel.createSpan({ text: "Choose Google client JSON" });
     const input = fileLabel.createEl("input", { attr: { type: "file", accept: ".json,application/json" } });
-    const signIn = panel.createEl("button", { text: "Sign in with Google", cls: "mod-cta", attr: { type: "button" } });
+    const signIn = panel.createEl("button", { text: "Sign in with Google", cls: "eventzoid-cta", attr: { type: "button" } });
     signIn.disabled = true;
     const status = panel.createDiv({ cls: "eventzoid-form-status", attr: { role: "status" } });
     let client;
@@ -1401,7 +1401,7 @@ class EventEditor {
     const description = field.createEl("textarea", { attr: { rows: "3" } });
     description.value = event.description ?? "";
     const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
-    const save = form.createEl("button", { text: "Save changes", cls: "mod-cta", attr: { type: "submit" } });
+    const save = form.createEl("button", { text: "Save changes", cls: "eventzoid-cta", attr: { type: "submit" } });
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (save.disabled || !title.value.trim()) return;
@@ -1490,7 +1490,7 @@ class EventEditor {
     }
     const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
     const actions = event?.taskUnscheduled ? form.createDiv("eventzoid-dialog-actions") : form;
-    const save = actions.createEl("button", { text: creator ? "Create task event" : "Save", cls: "mod-cta", attr: { type: "submit" } });
+    const save = actions.createEl("button", { text: creator ? "Create task event" : "Save", cls: "eventzoid-cta", attr: { type: "submit" } });
     if (event?.taskUnscheduled) {
       actions.createEl("button", { text: "Delete task", cls: "mod-warning", attr: { type: "button" } })
         .addEventListener("click", () => this.chooseScope(event, "delete"));
@@ -1685,7 +1685,7 @@ class EventEditor {
     color.addEventListener("change", preview);
     preview();
     const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
-    const save = form.createEl("button", { text: "Create calendar", cls: "mod-cta", attr: { type: "submit" } });
+    const save = form.createEl("button", { text: "Create calendar", cls: "eventzoid-cta", attr: { type: "submit" } });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (save.disabled) return;
@@ -1953,7 +1953,7 @@ class EventInspector {
     const toolbar = section.createDiv("eventzoid-note-toolbar");
     toolbar.createEl("h4", { text: title });
     const add = toolbar.createEl("button", {
-      cls: this.event.taskCalendarId ? "eventzoid-cta is-muted" : "mod-cta",
+      cls: "eventzoid-cta",
       attr: { type: "button", "aria-label": "New note · " + title },
     });
     if (this.event.taskCalendarId) {
@@ -2472,7 +2472,7 @@ module.exports = class EventZoidPlugin extends Plugin {
     const cancel = actions.createEl("button", { text: "Cancel", attr: { type: "button" } });
     const one = actions.createEl("button", {
       text: event.series ? "Only this event" : options.boundary ? "Save duration" : "Reschedule",
-      cls: "mod-cta", attr: { type: "submit" },
+      cls: "eventzoid-cta", attr: { type: "submit" },
     });
     const entire = event.series ? actions.createEl("button", { text: "All events in series", attr: { type: "button" } }) : null;
     const read = () => {

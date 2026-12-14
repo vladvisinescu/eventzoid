@@ -206,6 +206,8 @@ test("Day lists timed and all-day tasks below Habits and manages them in place",
   assert.equal(view.taskList.children[0].children[1].children[0].children[0].children[0].children[0].checked, true);
   editTask.events.click();
   const taskToolbar = view.sections.children.at(-1).children[0];
+  assert.equal(view.newButton.options.cls, "eventzoid-cta");
+  assert.equal(taskToolbar.children[1].options.cls, "eventzoid-cta is-compact");
   taskToolbar.children[1].events.click();
   assert.deepEqual(actions, [["complete", "timed", true], ["edit", "Meet Alex"], ["new"]]);
   view.taskRows.collapsedTasks.add(events.find((event) => event.shadowId === "all-day").noteKey);

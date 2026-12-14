@@ -174,7 +174,7 @@ class WorkspaceModal extends Modal {
     }
     if (!this.manager.records.length) list.createEl("p", { cls: "eventzoid-muted", text: "No workspaces saved." });
     const actions = this.contentEl.createDiv("eventzoid-dialog-actions");
-    const add = button(actions, "New workspace", () => this.renderEditor(), "mod-cta");
+    const add = button(actions, "New workspace", () => this.renderEditor(), "eventzoid-cta");
     (focus ?? add).focus();
   }
 
@@ -246,7 +246,7 @@ class WorkspaceModal extends Modal {
     const actions = form.createDiv("eventzoid-dialog-actions");
     const cancel = button(actions, "Cancel", () => this.renderList(record?.id));
     const save = actions.createEl("button", {
-      cls: "mod-cta", text: record ? "Save changes" : "Save workspace", attr: { type: "submit" },
+      cls: "eventzoid-cta", text: record ? "Save changes" : "Save workspace", attr: { type: "submit" },
     });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();

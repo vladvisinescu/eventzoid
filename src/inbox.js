@@ -29,7 +29,7 @@ class InboxView extends ItemView {
     setIcon(this.upcomingButton.createSpan({ attr: { "aria-hidden": "true" } }), "calendar-days");
     this.upcomingButton.createSpan({ text: "Upcoming" });
     this.upcomingButton.addEventListener("click", () => this.setUpcoming(!this.upcoming));
-    this.newTaskButton = toolbar.createEl("button", { cls: "eventzoid-cta is-muted is-compact", attr: { type: "button" } });
+    this.newTaskButton = toolbar.createEl("button", { cls: "eventzoid-cta is-compact", attr: { type: "button" } });
     setIcon(this.newTaskButton.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     this.newTaskButton.createSpan({ text: "New task" });
     this.newTaskButton.addEventListener("click", () => this.plugin.eventEditorFor(this).editEvent(null, "series", null, null, { unscheduled: true }));

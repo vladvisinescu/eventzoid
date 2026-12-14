@@ -25,7 +25,7 @@ class TaskComposer {
     this.close.addEventListener("click", () => {
       if (!this.saving) this.list.dismissComposer(this);
     });
-    this.add = actions.createEl("button", { cls: "eventzoid-cta is-muted", attr: { type: "submit", "aria-label": "Add task" } });
+    this.add = actions.createEl("button", { cls: "eventzoid-cta", attr: { type: "submit", "aria-label": "Add task" } });
     setIcon(this.add.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     this.add.createSpan({ text: "Add" });
     this.status = this.form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });

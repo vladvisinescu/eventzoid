@@ -110,7 +110,7 @@ class DayView extends MarkdownView {
     }
     dates.createEl("button", { text: "Today", attr: { type: "button" } })
       .addEventListener("click", () => this.go(dateKey(new Date())));
-    this.newButton = dates.createEl("button", { cls: "mod-cta eventzoid-day-new", attr: { type: "button" } });
+    this.newButton = dates.createEl("button", { cls: "eventzoid-cta", attr: { type: "button" } });
     setIcon(this.newButton.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     this.newButton.createSpan({ text: "New memo" });
     this.newButton.addEventListener("click", () => this.plugin.openNewScratchNote(this.leaf));
@@ -146,7 +146,7 @@ class DayView extends MarkdownView {
     const tasks = this.sections.createEl("section", { attr: { "aria-label": "Tasks" } });
     const taskBar = tasks.createDiv("eventzoid-day-section-toolbar");
     taskBar.createEl("h3", { text: "Tasks" });
-    const newTask = taskBar.createEl("button", { cls: "eventzoid-cta is-muted is-compact", attr: { type: "button" } });
+    const newTask = taskBar.createEl("button", { cls: "eventzoid-cta is-compact", attr: { type: "button" } });
     setIcon(newTask.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     newTask.createSpan({ text: "New task" });
     newTask.addEventListener("click", () => this.plugin.eventEditorFor(this).editEvent());

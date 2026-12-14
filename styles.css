@@ -1,15 +1,9 @@
 body {
   /* Use the Appearance accent even when a theme supplies a separate button palette. */
   --eventzoid-cta-accent: var(--color-accent, var(--interactive-accent));
-  --eventzoid-cta-accent-hover: color-mix(in srgb, var(--eventzoid-cta-accent) 90%, var(--background-primary));
-  --eventzoid-cta-ink: var(--text-on-accent);
   --eventzoid-muted-fill: color-mix(in srgb, var(--eventzoid-cta-accent) 13%, var(--background-primary));
   --eventzoid-muted-hover: color-mix(in srgb, var(--eventzoid-cta-accent) 27%, var(--background-primary));
   --eventzoid-muted-ink: color-mix(in srgb, var(--eventzoid-cta-accent) 46%, var(--text-normal));
-}
-
-body.theme-dark {
-  --eventzoid-cta-ink: var(--text-normal);
 }
 
 .workspace-leaf-content[data-type="eventzoid-week"] .view-content.eventzoid {
@@ -103,35 +97,14 @@ body.theme-dark {
   color: var(--eventzoid-text);
 }
 
-:is(.eventzoid, .eventzoid-day-view, .eventzoid-scratch, .eventzoid-dialog, .eventzoid-workspace-modal, .eventzoid-picker-popover)
-button.mod-cta:not(.mod-warning, .mod-destructive) {
-  --eventzoid-cta-fill: var(--eventzoid-cta-accent);
-  background-color: var(--eventzoid-cta-fill);
-  color: var(--eventzoid-cta-ink);
-
-  &:is(:hover, :focus-visible, .mobile-tap):not(:disabled) {
-    --eventzoid-cta-fill: var(--eventzoid-cta-accent-hover);
-    background-color: var(--eventzoid-cta-fill);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--eventzoid-cta-accent);
-    outline-offset: 2px;
-  }
-}
-
-/* Size and emphasis are independent. Standard and solid are the defaults. */
 button.eventzoid-cta {
-  --cta-fill: var(--eventzoid-cta-accent);
-  --cta-hover: var(--eventzoid-cta-accent-hover);
-  --cta-ink: var(--eventzoid-cta-ink);
   --cta-icon: 14px;
   align-items: center;
-  background: var(--cta-fill);
+  background: var(--eventzoid-muted-fill);
   border: 0;
   border-radius: var(--button-radius, 6px);
   box-shadow: none;
-  color: var(--cta-ink);
+  color: var(--eventzoid-muted-ink);
   display: inline-flex;
   font-size: var(--font-ui-small, 13px);
   font-weight: var(--font-medium, 500);
@@ -140,6 +113,8 @@ button.eventzoid-cta {
   justify-content: center;
   padding: 0 12px;
   white-space: nowrap;
+
+  &[hidden] { display: none; }
 
   &.is-compact {
     --cta-icon: 13px;
@@ -150,19 +125,13 @@ button.eventzoid-cta {
     padding-inline: 8px;
   }
 
-  &.is-muted {
-    --cta-fill: var(--eventzoid-muted-fill);
-    --cta-hover: var(--eventzoid-muted-hover);
-    --cta-ink: var(--eventzoid-muted-ink);
-  }
-
   & > [aria-hidden="true"] { display: flex; }
   & svg { height: var(--cta-icon); width: var(--cta-icon); }
 
   &:is(:hover, :focus-visible, :active, .mobile-tap):not(:disabled) {
-    background: var(--cta-hover);
+    background: var(--eventzoid-muted-hover);
     box-shadow: none;
-    color: var(--cta-ink);
+    color: var(--eventzoid-muted-ink);
     transform: none;
   }
 
@@ -890,7 +859,7 @@ button.eventzoid-cta {
   text-align: center;
 }
 
-.eventzoid-picker-popover button {
+.eventzoid-picker-popover button:not(:where(.eventzoid-cta)) {
   background: transparent;
   border: 0;
   border-radius: 5px;
@@ -902,13 +871,11 @@ button.eventzoid-cta {
   min-height: 0;
   min-width: 0;
   padding: 0;
+
+  &:hover { background: var(--background-modifier-hover); }
 }
 
-.eventzoid-picker-popover button:hover {
-  background: var(--background-modifier-hover);
-}
-
-.eventzoid-picker-popover button:focus-visible,
+.eventzoid-picker-popover button:not(:where(.eventzoid-cta)):focus-visible,
 .eventzoid-picker-trigger:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
@@ -936,13 +903,10 @@ button.eventzoid-cta {
   box-shadow: inset 0 0 0 1px var(--interactive-accent);
 }
 
-.eventzoid-picker-popover :is([aria-pressed="true"], [aria-selected="true"], button.mod-cta) {
-  font-weight: var(--font-semibold, 600);
-}
-
 .eventzoid-picker-popover :is([aria-pressed="true"], [aria-selected="true"]) {
   background: var(--interactive-accent);
   color: var(--text-on-accent);
+  font-weight: var(--font-semibold, 600);
 }
 
 .eventzoid-picker-popover :is([aria-pressed="true"], [aria-selected="true"]):hover {
@@ -958,7 +922,7 @@ button.eventzoid-cta {
   padding-top: 8px;
 }
 
-.eventzoid-picker-footer button {
+.eventzoid-picker-footer button:not(.eventzoid-cta) {
   padding-inline: 9px;
 }
 
@@ -1988,7 +1952,7 @@ button.eventzoid-workspace-load {
   padding-block-start: 0;
 }
 
-.eventzoid-inbox-view :is(.eventzoid-inbox-scroll, .eventzoid-cta)[hidden],
+.eventzoid-inbox-view .eventzoid-inbox-scroll[hidden],
 .eventzoid-upcoming :is(.eventzoid-upcoming-group, .eventzoid-upcoming-group-body)[hidden] {
   display: none;
 }
@@ -2962,18 +2926,6 @@ body:not(.no-properties) .workspace-leaf-content .eventzoid-scratch .metadata-co
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-}
-
-.eventzoid-scratch-new,
-.eventzoid-day-new {
-  gap: 5px;
-}
-
-.eventzoid-scratch-new svg,
-.eventzoid-day-new svg {
-  display: block;
-  height: 14px;
-  width: 14px;
 }
 
 .eventzoid-scratch-scroll {

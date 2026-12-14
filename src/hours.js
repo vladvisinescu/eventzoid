@@ -65,7 +65,7 @@ function renderHabitTimings(form, windows, slots = [{ time: null }]) {
   times.createEl("legend", { text: "Timing" });
   const timeFields = times.createDiv("eventzoid-routine-time-fields");
   const timeInputs = [];
-  const more = times.createEl("button", { text: "Add time slot", cls: "mod-cta", attr: { type: "button" } });
+  const more = times.createEl("button", { text: "Add time slot", cls: "eventzoid-cta", attr: { type: "button" } });
   const updateTiming = () => {
     const single = timeInputs.length === 1;
     for (const [index, { select, unscheduled, input, remove }] of timeInputs.entries()) {
@@ -271,7 +271,7 @@ function formFooter(form, label, write, done, { cancel = done, destructive = fal
   const cancelButton = footer.createEl("button", { text: "Cancel", attr: { type: "button" } });
   cancelButton.addEventListener("click", () => cancel());
   const save = footer.createEl("button", {
-    text: label, cls: destructive ? "mod-warning" : "mod-cta", attr: { type: "submit" },
+    text: label, cls: destructive ? "mod-warning" : "eventzoid-cta", attr: { type: "submit" },
   });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -327,7 +327,7 @@ async function renderHabits(panel, dialog, store, day, focus = null) {
   if (!dialog.open) return false;
   panel.empty();
   const toolbar = panel.createDiv("eventzoid-habit-list-toolbar");
-  const add = toolbar.createEl("button", { text: "Add habit", cls: "mod-cta", attr: { type: "button" } });
+  const add = toolbar.createEl("button", { text: "Add habit", cls: "eventzoid-cta", attr: { type: "button" } });
   const status = panel.createDiv({ cls: "eventzoid-save-status", attr: { role: "alert" } });
   const returnToList = (id = "") => renderHabits(panel, dialog, store, day, id);
   let editorRequest = 0;

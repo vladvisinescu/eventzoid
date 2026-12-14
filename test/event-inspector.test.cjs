@@ -426,7 +426,7 @@ test("task details show nested subtasks after notes and a muted New note button"
   const inspector = week.view.eventInspector;
   const [, notes, subtasks] = inspector.context.children;
   assert.equal(notes.attributes["aria-label"], "Event notes");
-  assert.match(notes.children[0].children[1].className, /eventzoid-cta is-muted/);
+  assert.equal(notes.children[0].children[1].className, "eventzoid-cta");
   assert.equal(subtasks.attributes["aria-label"], "Subtasks");
   const [first, second] = inspector.subtasks.rows;
   assert.equal(first.event.shadowId, "child");

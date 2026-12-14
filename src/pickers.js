@@ -172,7 +172,7 @@ function renderTimePicker(popup, input, choose, allowEndOfDay, durationFor) {
     update("minute");
   });
   const footer = popup.createDiv("eventzoid-picker-footer");
-  pickerButton(footer, "Set time", () => choose(timeLabel(hour * 60 + minute)), "mod-cta");
+  pickerButton(footer, "Set time", () => choose(timeLabel(hour * 60 + minute)), "eventzoid-cta");
 
   function update(focus) {
     preview.setText(timeLabel(hour * 60 + minute));
