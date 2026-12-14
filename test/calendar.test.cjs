@@ -1,8 +1,8 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
-  civilDate, readRepeat, readShadowFields, shadowRecord, visibleShadows, normalizeGoogleEvent,
-  dateKey, clock, placeAllDay, addDays, googleEventResource, readSchedule, visibleTimeRange, spanForDay,
+  civilDate, readRepeat, readShadowFields, shadowRecord, visibleShadows, latestOverdueTask, normalizeGoogleEvent,
+  dateKey, clock, placeAllDay, placeWeekEvents, addDays, googleEventResource, readSchedule, visibleTimeRange, spanForDay,
 } = require("../src/calendar");
 
 const shadow = {
@@ -14,6 +14,18 @@ function week(record, first) {
   const start = civilDate(first);
   return visibleShadows([shadowRecord(record)], start, addDays(start, 7));
 }
+
+test("overdue selection includes the latest moved repeat and skips cancelled occurrences", () => {
+  const today = civilDate("2026-12-13");
+  const expired = { ...shadow, repeat: { ...shadow.repeat, until: "2026-04-01" }, exceptions: {
+    "2026-04-01": null,
+    "2026-03-25": { ...shadow, start: "2026-12-12T10:00", end: "2026-12-12T11:00" },
+  } };
+  assert.equal(latestOverdueTask(expired, today).start, "2026-12-12T10:00");
+  assert.equal(latestOverdueTask({ ...expired, exceptions: { "2026-04-01": null } }, today).start, "2026-03-30T09:00");
+  const ongoing = { ...shadow, repeat: null, start: "2026-12-12T21:00", end: "2026-12-13T10:00" };
+  assert.equal(latestOverdueTask(ongoing, today), null);
+});
 
 test("the week defaults to a full day and can follow work hours or an independent custom range", () => {
   const saved = { days: [0, 3], start: "09:30", end: "17:15" };
@@ -27,6 +39,14 @@ test("the week defaults to a full day and can follow work hours or an independen
   assert.deepEqual(visibleTimeRange(parse({ mode: "custom", start: "19:00", end: "18:00" })), { from: 480, to: 1200 });
 });
 
+test("new event duration defaults to 30 minutes and accepts the configured options", () => {
+  assert.equal(readSchedule().defaultEventDuration, 30);
+  assert.equal(readSchedule({ defaultEventDuration: 45 }).defaultEventDuration, 30);
+  for (const defaultEventDuration of [15, 30, 60]) {
+    assert.equal(readSchedule({ defaultEventDuration }).defaultEventDuration, defaultEventDuration);
+  }
+});
+
 test("timed cards are clipped to visible hours while out-of-range events disappear from the grid", () => {
   const date = civilDate("2026-03-23");
   const span = (start, end) => spanForDay(readShadowFields({ ...shadow, start, end }), date, { from: 570, to: 960 });
@@ -36,6 +56,34 @@ test("timed cards are clipped to visible hours while out-of-range events disappe
   assert.deepEqual([late.start, late.end], [900, 960]);
   assert.equal(span("2026-03-23T08:00", "2026-03-23T09:30"), null);
   assert.equal(span("2026-03-23T16:00", "2026-03-23T17:00"), null);
+});
+
+test("Week nests overlapping events and restores the full width between groups", () => {
+  const spans = [
+    { start: 540, end: 630 },
+    { start: 540, end: 575 },
+    { start: 570, end: 600 },
+    { start: 600, end: 630 },
+    { start: 630, end: 690 },
+  ];
+  const placed = placeWeekEvents(spans, 1);
+  assert.deepEqual(placed.map(({ lane, labelOverlapped }) => [lane, labelOverlapped]), [
+    [0, true], [1, false], [2, false], [1, false], [0, false],
+  ]);
+  assert.ok(placed[0].left + placed[0].width > placed[1].left);
+  assert.ok(Math.abs(placed[2].left + placed[2].width - 100) < 0.000001);
+  assert.equal(placed[4].left, 0);
+  assert.equal(placed[4].width, 100);
+  assert.deepEqual(placed.map(({ start, end }) => [start, end]), spans.map(({ start, end }) => [start, end]));
+});
+
+test("Week shortens labels only when an overlapping card covers their top rows", () => {
+  const spans = [{ start: 540, end: 600 }, { start: 570, end: 630 }];
+  const compact = placeWeekEvents(spans, 0.5);
+  assert.deepEqual(compact.map(({ left, width, labelOverlapped }) => [left, width, labelOverlapped]), [
+    [0, 60, true], [40, 60, false],
+  ]);
+  assert.equal(placeWeekEvents(spans, 1)[0].labelOverlapped, false);
 });
 
 test("weekly shadow events keep their local time across a clock change", () => {
@@ -118,4 +166,49 @@ test("Google series notes follow all instances while occurrence notes survive re
   assert.notEqual(first.noteKey, next.noteKey);
   assert.equal(first.seriesNoteKey, next.seriesNoteKey);
   assert.equal(normalizeGoogleEvent({ ...resource, recurringEventId: undefined }, calendar).seriesNoteKey, null);
+});
+
+test("rescheduling keeps all-day spans, preserves timed duration, and anchors moved occurrence notes", () => {
+  const { moveEventToDay, googleEventTimes } = require("../src/calendar");
+  const source = { id: "cal", accessRole: "writer" };
+  const recurring = normalizeGoogleEvent({
+    id: "instance", recurringEventId: "series", etag: '"before"', organizer: { self: true },
+    originalStartTime: { date: "2026-03-28" }, start: { date: "2026-03-28" }, end: { date: "2026-03-30" },
+  }, source);
+  assert.equal(recurring.calendarWritable, true);
+  assert.equal(recurring.timeWritable, true);
+  assert.equal(recurring.series, true);
+  assert.equal(recurring.eventId, "instance");
+  // Grab the second day of a two-day occurrence, cross the European spring change.
+  const allDay = moveEventToDay(recurring, "2026-03-29", "2026-03-31");
+  assert.deepEqual(googleEventTimes(allDay), { start: { date: "2026-03-30" }, end: { date: "2026-04-01" } });
+  const moved = normalizeGoogleEvent({
+    id: "instance", recurringEventId: "series", originalStartTime: { date: "2026-03-28" },
+    start: { date: "2026-03-30" }, end: { date: "2026-04-01" },
+  }, source);
+  assert.equal(moved.noteKey, recurring.noteKey);
+  const overnight = readShadowFields({ title: "Night", start: "2026-12-10T23:00", end: "2026-12-11T01:00" });
+  const movedTimed = moveEventToDay(overnight, "2026-12-11", "2026-12-12", 22 * 60 + 15);
+  assert.equal(movedTimed.start, "2026-12-11T22:15");
+  assert.equal(movedTimed.end, "2026-12-12T00:15");
+  assert.equal(movedTimed.endMs - movedTimed.startMs, 2 * 3600000);
+  const previousZone = process.env.TZ;
+  try {
+    process.env.TZ = "Europe/Madrid";
+    assert.equal(moveEventToDay(overnight, "2026-12-10", "2026-03-29", 2 * 60 + 30), null);
+  } finally {
+    if (previousZone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousZone;
+  }
+});
+
+test("Google master recurrence changes only for the supported daily and weekly patterns", () => {
+  const { googleSeriesRule } = require("../src/calendar");
+  assert.deepEqual(googleSeriesRule(["RRULE:FREQ=DAILY;COUNT=4"], 3), ["RRULE:FREQ=DAILY;COUNT=4"]);
+  assert.deepEqual(googleSeriesRule(["RRULE:FREQ=WEEKLY;BYDAY=MO"], -1), ["RRULE:FREQ=WEEKLY;BYDAY=SU"]);
+  assert.equal(googleSeriesRule(["RRULE:FREQ=WEEKLY;BYDAY=MO,FR"], 1), null);
+  assert.equal(googleSeriesRule(["RRULE:FREQ=WEEKLY;INTERVAL=2"], -1), null);
+  assert.equal(googleSeriesRule(["RRULE:FREQ=MONTHLY"], 1), null);
+  assert.equal(googleSeriesRule(["RRULE:FREQ=DAILY;UNTIL=20991231"], 1), null);
+  assert.equal(googleSeriesRule(["RRULE:FREQ=DAILY", "EXDATE:20261210"], 1), null);
 });

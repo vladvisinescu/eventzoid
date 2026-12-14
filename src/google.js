@@ -335,6 +335,103 @@ class GoogleCalendar {
     return this.request("calendars/" + encodeURIComponent(calendarId) + "/events", {}, event);
   }
 
+  async masterForReschedule(event) {
+    if (!this.canCreateEvents() || !event.calendarWritable || !event.timeWritable || !event.seriesId || !event.calendarId) {
+      throw new Error("This Google series cannot be edited here.");
+    }
+    const root = "calendars/" + encodeURIComponent(event.calendarId) + "/events";
+    const master = await this.get(root + "/" + encodeURIComponent(event.seriesId), {
+      fields: "id,etag,recurrence,status,start,end,eventType,organizer(self),locked,endTimeUnspecified",
+    });
+    if (master.id !== event.seriesId || !master.etag || master.status === "cancelled" ||
+      master.organizer?.self !== true || (master.eventType ?? "default") !== "default" ||
+      master.locked === true || master.endTimeUnspecified === true) {
+      throw new Error("Google does not allow this series to be moved here.");
+    }
+    const anchor = master.start?.date ?? Date.parse(master.start?.dateTime);
+    if (anchor !== event.occurrence) {
+      throw new Error("Open the first occurrence to change a whole Google series.");
+    }
+    // With no time bounds, a non-expanded list includes recurring masters and
+    // exceptions rather than every occurrence, including deleted exceptions.
+    let pageToken;
+    const visited = new Set();
+    do {
+      const page = await this.get(root, {
+        singleEvents: "false", showDeleted: "true", maxResults: "2500",
+        fields: "nextPageToken,items(recurringEventId)",
+        ...(pageToken && { pageToken }),
+      });
+      if (page.items?.some(({ recurringEventId }) => recurringEventId === master.id)) {
+        throw new Error("This Google series has edited or skipped occurrences. Change just this event.");
+      }
+      pageToken = page.nextPageToken;
+      if (pageToken && (visited.has(pageToken) || visited.size >= 3)) {
+        throw new Error("Could not verify every Google series exception. Change just this event.");
+      }
+      visited.add(pageToken);
+    } while (pageToken);
+    return master;
+  }
+
+  async reschedule(event, times, recurrence = null) {
+    const saved = await this.writeEvent(event, {
+      start: times.start, end: times.end, ...(recurrence && { recurrence }),
+    }, "rescheduled");
+    if (!saved.start || !saved.end) {
+      throw new Error("Google did not confirm the change. Refresh the calendar before trying again.");
+    }
+    return saved;
+  }
+
+  updateEventDetails(event, { title, location, description }) {
+    return this.writeEvent(event, { summary: title, location, description }, "edited");
+  }
+
+  deleteEvent(event) {
+    return this.writeEvent(event, null, "deleted");
+  }
+
+  async writeEvent(event, fields, action) {
+    if (!this.canCreateEvents()) throw new Error("Enable Google Calendar write access first.");
+    if (!event.calendarWritable || !event.timeWritable || !event.calendarId || !event.eventId || !event.etag) {
+      throw new Error("This Google event cannot be " + action + " here.");
+    }
+    const generation = this.generation;
+    const path = "calendars/" + encodeURIComponent(event.calendarId) + "/events/" + encodeURIComponent(event.eventId);
+    const url = API + path + "?sendUpdates=none";
+    const send = async (token) => {
+      if (generation !== this.generation) throw new Error("The Google connection changed. Refresh and try again.");
+      try {
+        return await requestUrl({
+          url, method: fields ? "PATCH" : "DELETE", headers: { Authorization: "Bearer " + token, "If-Match": event.etag },
+          ...(fields && { contentType: "application/json", body: JSON.stringify(fields) }),
+          throw: false,
+        });
+      } catch {
+        throw new Error("Google did not confirm the change. Refresh the calendar before trying again.");
+      }
+    };
+    let token = await this.accessToken();
+    let response = await send(token);
+    if (response.status === 401 && generation === this.generation) {
+      if (this.session?.token === token) this.session = null;
+      token = await this.accessToken();
+      response = await send(token);
+    }
+    if (generation !== this.generation) throw new Error("The Google connection changed. Refresh and try again.");
+    if (response.status === 412) throw new Error("This event changed on Google. Refresh and try again.");
+    if (!fields && response.status === 410) return;
+    if ([403, 404, 410].includes(response.status)) throw new Error("Google no longer lets you change this event.");
+    if (response.status >= 400) throw new Error("Google did not confirm the change. Refresh the calendar before trying again.");
+    if (!fields) return;
+    const saved = readJson(response);
+    if (saved?.id !== event.eventId) {
+      throw new Error("Google did not confirm the change. Refresh the calendar before trying again.");
+    }
+    return saved;
+  }
+
   async weekEvents(first, lastExclusive, calendars) {
     const timeMin = first.toISOString();
     const timeMax = lastExclusive.toISOString();
@@ -344,7 +441,7 @@ class GoogleCalendar {
         source,
         items: await this.allPages("calendars/" + encodeURIComponent(source.id) + "/events", {
           timeMin, timeMax, singleEvents: "true", showDeleted: "false", maxResults: "250",
-          fields: "nextPageToken,items(id,status,summary,start,end,recurringEventId,originalStartTime,description,location,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),attendees(self,responseStatus))",
+          fields: "nextPageToken,items(id,etag,eventType,locked,endTimeUnspecified,organizer(self),status,summary,start,end,recurringEventId,originalStartTime,description,location,htmlLink,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),attendees(self,responseStatus))",
         }),
       })));
       events.push(...batch);

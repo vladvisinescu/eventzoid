@@ -199,3 +199,112 @@ test("Google API errors identify the refused request and activation problem", as
     return true;
   });
 });
+
+test("Google reschedules a writable occurrence with only conditional date fields", async () => {
+  const module = { exports: {} };
+  const requests = [];
+  let status = 200;
+  const requireMock = (name) => {
+    if (name === "electron") return { shell: {} };
+    if (name === "obsidian") return { requestUrl: async (request) => {
+      requests.push(request);
+      return { status, json: status === 200 ? { id: "specific occurrence", ...JSON.parse(request.body) } : {} };
+    } };
+    return require(name);
+  };
+  new Function("require", "module", source)(requireMock, module);
+  const google = new module.exports.GoogleCalendar({});
+  google.acceptToken({ access_token: "mock-access" });
+  const event = {
+    calendarId: "shared@example.invalid", eventId: "specific occurrence", etag: '"123"',
+    calendarWritable: true, timeWritable: true, series: true,
+  };
+  const times = { start: { date: "2026-12-15" }, end: { date: "2026-12-17" }, description: "Not sent" };
+  await assert.rejects(google.reschedule(event, times), /write access/);
+  google.canCreateEvents = () => true;
+  await assert.rejects(google.reschedule({ ...event, timeWritable: false }, times), /cannot be rescheduled/);
+  assert.equal(requests.length, 0);
+  await google.reschedule(event, times);
+  const [request] = requests;
+  assert.equal(request.method, "PATCH");
+  assert.match(request.url, /shared%40example.invalid\/events\/specific%20occurrence\?sendUpdates=none$/);
+  assert.equal(request.headers["If-Match"], '"123"');
+  assert.deepEqual(JSON.parse(request.body), { start: times.start, end: times.end });
+  status = 412;
+  await assert.rejects(google.reschedule(event, times), /changed on Google/);
+  assert.equal(requests.length, 2);
+});
+
+test("whole Google series checks the first instance and exceptions before a master ETag write", async () => {
+  const module = { exports: {} };
+  const requests = [];
+  let exception = false;
+  const master = { id: "series", etag: '"master"', recurrence: ["RRULE:FREQ=DAILY"], organizer: { self: true },
+    start: { date: "2099-12-10" }, end: { date: "2099-12-11" } };
+  const requireMock = (name) => {
+    if (name === "electron") return { shell: {} };
+    if (name === "obsidian") return { requestUrl: async (request) => {
+      requests.push(request);
+      const url = new URL(request.url);
+      if (request.method === "PATCH") return { status: 200, json: { id: "series", ...JSON.parse(request.body) } };
+      if (url.pathname.endsWith("/events/series")) return { status: 200, json: master };
+      assert.equal(url.searchParams.get("singleEvents"), "false");
+      assert.equal(url.searchParams.get("showDeleted"), "true");
+      return { status: 200, json: { items: exception ? [{ recurringEventId: "series" }] : [] } };
+    } };
+    return require(name);
+  };
+  new Function("require", "module", source)(requireMock, module);
+  const google = new module.exports.GoogleCalendar({});
+  google.canCreateEvents = () => true;
+  google.acceptToken({ access_token: "mock-access" });
+  const event = { calendarId: "test", eventId: "instance", seriesId: "series", etag: '"instance"',
+    calendarWritable: true, timeWritable: true, series: true, occurrence: "2099-12-10" };
+  await assert.rejects(google.masterForReschedule({ ...event, occurrence: "2099-12-11" }), /first occurrence/);
+  exception = true;
+  await assert.rejects(google.masterForReschedule(event), /edited or skipped/);
+  exception = false;
+  const persisted = await google.masterForReschedule(event);
+  const times = { start: { date: "2099-12-17" }, end: { date: "2099-12-18" } };
+  await google.reschedule({ ...event, eventId: persisted.id, etag: persisted.etag }, times, persisted.recurrence);
+  const patch = requests.filter((request) => request.method === "PATCH");
+  assert.equal(patch.length, 1);
+  assert.match(patch[0].url, /\/events\/series\?sendUpdates=none$/);
+  assert.equal(patch[0].headers["If-Match"], '"master"');
+  assert.deepEqual(JSON.parse(patch[0].body), { ...times, recurrence: master.recurrence });
+});
+
+test("Google sidebar writes target a specific event revision and delete sends no body", async () => {
+  const module = { exports: {} };
+  const requests = [];
+  let response = { status: 200, json: { id: "instance", etag: '"updated"' } };
+  const requireMock = (name) => {
+    if (name === "electron") return { shell: {} };
+    if (name === "obsidian") return { requestUrl: async (request) => { requests.push(request); return response; } };
+    return require(name);
+  };
+  new Function("require", "module", source)(requireMock, module);
+  const google = new module.exports.GoogleCalendar({});
+  google.canCreateEvents = () => true;
+  google.acceptToken({ access_token: "mock-access" });
+  const event = { calendarId: "work", eventId: "instance", seriesId: "series", etag: '"original"',
+    calendarWritable: true, timeWritable: true };
+  const updated = await google.updateEventDetails(event, { title: "Agenda", location: "", description: "Notes" });
+  const [patch] = requests;
+  assert.equal(patch.method, "PATCH");
+  assert.match(patch.url, /\/events\/instance\?sendUpdates=none$/);
+  assert.equal(patch.headers["If-Match"], event.etag);
+  assert.deepEqual(JSON.parse(patch.body), { summary: "Agenda", location: "", description: "Notes" });
+
+  response = { status: 412 };
+  await assert.rejects(google.deleteEvent(event), /changed on Google/);
+  response = { status: 204 };
+  await google.deleteEvent({ ...event, etag: updated.etag });
+  const remove = requests.at(-1);
+  assert.equal(remove.method, "DELETE");
+  assert.equal(remove.url, patch.url);
+  assert.equal(remove.headers["If-Match"], '"updated"');
+  assert.equal(remove.body, undefined);
+  await assert.rejects(google.deleteEvent({ ...event, calendarWritable: false }), /cannot be deleted/);
+  assert.equal(requests.length, 3);
+});

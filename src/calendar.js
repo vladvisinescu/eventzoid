@@ -1,4 +1,5 @@
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const EVENT_DURATIONS = [15, 30, 60];
 const DEFAULTS = { days: [0, 1, 2, 3, 4], start: "09:00", end: "17:00" };
 const DEFAULT_VISIBLE = { mode: "full", start: "08:00", end: "20:00" };
 const MINUTES_PER_DAY = 24 * 60;
@@ -19,6 +20,7 @@ function readSchedule(value) {
       : [...DEFAULTS.days],
     start: validTimes ? value.start : DEFAULTS.start,
     end: validTimes ? value.end : DEFAULTS.end,
+    defaultEventDuration: EVENT_DURATIONS.includes(value?.defaultEventDuration) ? value.defaultEventDuration : 30,
     visible: {
       mode: ["full", "work", "custom"].includes(visible?.mode) ? visible.mode : DEFAULT_VISIBLE.mode,
       start: customTimes ? visible.start : DEFAULT_VISIBLE.start,
@@ -130,6 +132,19 @@ function placeTimed(spans) {
   return sorted;
 }
 
+function placeWeekEvents(spans, minuteHeight) {
+  const placed = placeTimed(spans);
+  return placed.map((span) => {
+    const { start, end, lane, lanes } = span;
+    // Each face extends half a lane into its neighbor's lane.
+    const step = 100 / (lanes + 0.5);
+    const labelEnd = Math.min(end, start + 25 / minuteHeight);
+    const labelOverlapped = lane < lanes - 1 && placed.some((other) =>
+      other.lane === lane + 1 && other.start < labelEnd && other.end > start);
+    return { ...span, left: lane * step, width: 1.5 * step, labelOverlapped };
+  });
+}
+
 function placeAllDay(events, days) {
   const spans = events.filter((event) => event.allDay).flatMap((event) => {
     const start = event.start;
@@ -152,6 +167,116 @@ const MILLISECONDS_PER_NOMINAL_DAY = 86400000;
 
 function civilIndex(date) {
   return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / MILLISECONDS_PER_NOMINAL_DAY;
+}
+
+// The date on which a card is grabbed is not necessarily the event's start date.
+function moveEventToDay(event, sourceDay, targetDay, targetMinute = null) {
+  const source = civilDate(sourceDay);
+  const target = civilDate(targetDay);
+  if (!source || !target || !Number.isFinite(event.startMs) || !(event.endMs > event.startMs)) return null;
+  const delta = civilIndex(target) - civilIndex(source);
+  if (event.allDay) {
+    const first = civilDate(event.start);
+    const last = civilDate(event.end);
+    if (!first || !last) return null;
+    return readShadowFields({ ...event, start: dateKey(addDays(first, delta)), end: dateKey(addDays(last, delta)) });
+  }
+  const oldStart = new Date(event.startMs);
+  const newDay = dateKey(addDays(oldStart, delta));
+  const minute = targetMinute ?? oldStart.getHours() * 60 + oldStart.getMinutes();
+  if (!Number.isInteger(minute) || minute < 0 || minute >= MINUTES_PER_DAY) return null;
+  if (delta === 0 && minute === oldStart.getHours() * 60 + oldStart.getMinutes()) return event;
+  const start = newDay + "T" + timeLabel(minute);
+  const startMs = dateAndTime(start);
+  if (!Number.isFinite(startMs)) return null;
+  const endMs = startMs + event.endMs - event.startMs;
+  const end = dateKey(new Date(endMs)) + "T" + clock(endMs);
+  if (event.source === "shadow") {
+    const next = readShadowFields({ ...event, start, end });
+    // Shadow events store wall-clock strings; an ambiguous autumn end time could
+    // reopen on the other side of the folded hour and silently change duration.
+    return next?.endMs === endMs ? next : null;
+  }
+  return { ...event, start, end, startMs, endMs };
+}
+
+const RESIZE_STEP = 15;
+
+function resizeTimedEvent(event, boundary, deltaMinutes) {
+  if (event.allDay || !["start", "end"].includes(boundary) || !Number.isFinite(deltaMinutes)) return null;
+  const key = boundary + "Ms";
+  const old = new Date(event[key]);
+  const minute = Math.round((clockMinutes(old) + deltaMinutes) / RESIZE_STEP) * RESIZE_STEP;
+  const day = dateKey(addDays(old, Math.floor(minute / MINUTES_PER_DAY)));
+  const wall = day + "T" + timeLabel(((minute % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY);
+  const next = dateAndTime(wall);
+  if (!Number.isFinite(next)) return null;
+  const fields = { ...event, [key]: next, [boundary]: wall };
+  if (fields.endMs - fields.startMs < RESIZE_STEP * 60000) return null;
+  if (event.source === "shadow") {
+    const saved = readShadowFields(fields);
+    if (!saved) return null;
+    return { ...fields, ...saved };
+  }
+  return fields;
+}
+
+function masterTimeShift(masterField, before, after, allDay) {
+  const difference = civilIndex(civilDate(after.slice(0, 10))) - civilIndex(civilDate(before.slice(0, 10)));
+  const day = dateKey(addDays(civilDate(masterField.slice(0, 10)), difference));
+  return allDay ? day : day + after.slice(10);
+}
+
+function shiftShadowSeries(series, event, next) {
+  const record = shadowRecord(series);
+  if (!record || record.repeat.type === "none" || !event.series || record.allDay !== next.allDay) return null;
+  if (Object.keys(record.exceptions).length) return null;
+  const localClock = (ms) => dateKey(new Date(ms)) + "T" + clock(ms);
+  const chosenStart = event.allDay ? event.start : localClock(event.startMs);
+  const chosenEnd = event.allDay ? event.end : localClock(event.endMs);
+  const movedStart = next.allDay ? next.start : localClock(next.startMs);
+  const movedEnd = next.allDay ? next.end : localClock(next.endMs);
+  const start = masterTimeShift(record.start, chosenStart, movedStart, record.allDay);
+  const end = masterTimeShift(record.end, chosenEnd, movedEnd, record.allDay);
+  const shift = civilIndex(civilDate(start.slice(0, 10))) - civilIndex(civilDate(record.start.slice(0, 10)));
+  const fields = readShadowFields({ ...record, start, end });
+  if (!fields) return null;
+  const { type, weekdays, until } = record.repeat;
+  const repeat = readRepeat({
+    type, weekdays: weekdays.map((day) => ((day + shift) % 7 + 7) % 7),
+    until: until ? dateKey(addDays(civilDate(until), shift)) : "",
+  }, fields);
+  return repeat ? { fields, repeat, anchorsChange: start !== record.start } : null;
+}
+
+function googleSeriesRule(lines, weekdayShift = 0) {
+  if (lines?.length !== 1 || typeof lines[0] !== "string" || !lines[0].startsWith("RRULE:")) return null;
+  const pairs = lines[0].slice(6).split(";").map((part) => part.split("="));
+  if (pairs.some((pair) => pair.length !== 2)) return null;
+  const values = Object.fromEntries(pairs);
+  if (Object.keys(values).length !== pairs.length || Object.keys(values).some((key) => !["FREQ", "INTERVAL", "COUNT", "BYDAY", "WKST"].includes(key))) return null;
+  if (!["DAILY", "WEEKLY"].includes(values.FREQ)
+    || (values.INTERVAL && !/^[1-9]\d{0,3}$/.test(values.INTERVAL))
+    || (values.COUNT && !/^[1-9]\d{0,5}$/.test(values.COUNT))) return null;
+  const days = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+  if (values.WKST && !days.includes(values.WKST)) return null;
+  if (values.BYDAY) {
+    const listed = values.BYDAY.split(",");
+    if (values.FREQ !== "WEEKLY" || listed.some((day) => !days.includes(day))) return null;
+    // Moving a multi-day or multi-week pattern across its week boundary can
+    // change the recurrence phase. Only move a single weekly weekday.
+    if (weekdayShift % 7 && (listed.length !== 1 || Number(values.INTERVAL ?? 1) !== 1)) return null;
+    values.BYDAY = listed.map((day) => days[((days.indexOf(day) + weekdayShift) % 7 + 7) % 7]).join(",");
+  } else if (values.FREQ === "WEEKLY" && weekdayShift % 7 && Number(values.INTERVAL ?? 1) !== 1) return null;
+  return ["RRULE:" + pairs.map(([key]) => key + "=" + values[key]).join(";")];
+}
+
+function googleEventTimes(event, timeZone) {
+  return {
+    start: event.allDay ? { date: event.start } : { dateTime: new Date(event.startMs).toISOString(), timeZone: event.startZone || timeZone },
+    end: event.allDay ? { date: dateKey(addDays(civilDate(event.end), 1)) }
+      : { dateTime: new Date(event.endMs).toISOString(), timeZone: event.endZone || timeZone },
+  };
 }
 
 function readShadowFields(input) {
@@ -255,6 +380,46 @@ function visibleShadows(records, first, lastExclusive) {
   return events;
 }
 
+function latestOverdueTask(record, today) {
+  const boundary = startOfDay(today).getTime();
+  const first = civilDate(record.start.slice(0, 10));
+  if (!first) return null;
+  if (record.repeat?.type !== "daily" && record.repeat?.type !== "weekly") {
+    if (first >= today) return null;
+    return visibleShadows([record], first, today).find(({ endMs }) => endMs <= boundary) ?? null;
+  }
+
+  const end = civilDate(record.end.slice(0, 10));
+  if (!end) return null;
+  const until = civilDate(record.repeat.until);
+  const last = addDays(today, -(civilIndex(end) - civilIndex(first)));
+  const through = until && until < last ? until : last;
+  const exceptions = Object.entries(record.exceptions ?? {});
+  // A weekly series has at least one regular slot every seven days. Search
+  // enough slots to skip every override, then compare any moved occurrences.
+  const lookback = addDays(through, -7 * (exceptions.length + 1));
+  let latest = null;
+  if (through >= first) {
+    for (const event of visibleShadows([record], first > lookback ? first : lookback, addDays(through, 1))) {
+      if (event.endMs <= boundary && (!latest || event.endMs > latest.endMs)) latest = event;
+    }
+  }
+  let moved;
+  for (const [occurrence, fields] of exceptions) {
+    const original = civilDate(occurrence);
+    if (!original || !matchesRepeat(record, original)) continue;
+    const event = readShadowFields(fields);
+    if (event && event.endMs <= boundary && event.endMs > (moved?.endMs ?? latest?.endMs ?? -Infinity)) {
+      moved = { occurrence, startMs: event.startMs, endMs: event.endMs };
+    }
+  }
+  if (moved) {
+    const date = startOfDay(new Date(moved.startMs));
+    return visibleShadows([record], date, addDays(date, 1)).find(({ occurrence }) => occurrence === moved.occurrence) ?? latest;
+  }
+  return latest;
+}
+
 function googleCalendarDisplay(calendar) {
   return {
     label: calendar.summaryOverride || calendar.summary || "Google Calendar",
@@ -263,11 +428,10 @@ function googleCalendarDisplay(calendar) {
 }
 
 function googleEventResource(event, repeat, timeZone) {
-  const { title, allDay, start, end, startMs, endMs, location, description } = event;
+  const { title, allDay, start, location, description } = event;
   const resource = {
     summary: title,
-    start: allDay ? { date: start } : { dateTime: new Date(startMs).toISOString(), timeZone },
-    end: allDay ? { date: dateKey(addDays(civilDate(end), 1)) } : { dateTime: new Date(endMs).toISOString(), timeZone },
+    ...googleEventTimes(event, timeZone),
     ...(location && { location }),
     ...(description && { description }),
   };
@@ -313,19 +477,28 @@ function normalizeGoogleEvent(event, calendar) {
   const originalStart = Date.parse(event.originalStartTime?.dateTime);
   const occurrence = event.originalStartTime?.date ?? (Number.isFinite(originalStart) ? originalStart : event.id);
   const rootNoteKey = JSON.stringify(["google", calendar.id, seriesId || event.id]);
+  const googleLink = typeof event.htmlLink === "string"
+    && /^https:\/\/(?:calendar\.google\.com\/|www\.google\.com\/calendar\/)/i.test(event.htmlLink) ? event.htmlLink : null;
   return {
     key: JSON.stringify([calendar.id, event.id]),
     noteKey: seriesId ? JSON.stringify(["google", calendar.id, seriesId, occurrence]) : rootNoteKey,
     seriesNoteKey: seriesId ? rootNoteKey : null,
+    eventId: event.id, calendarId: calendar.id, etag: event.etag, series: Boolean(seriesId),
+    seriesId, occurrence,
+    calendarWritable: ["owner", "writer", "writerWithoutPrivateAccess"].includes(calendar.accessRole),
+    timeWritable: (event.eventType ?? "default") === "default"
+      && event.organizer?.self === true && event.locked !== true && event.endTimeUnspecified !== true,
     source: "google", title: event.summary || "Busy", allDay, startMs, endMs,
     start: allDay ? event.start.date : event.start.dateTime,
     end: allDay ? dateKey(addDays(after, -1)) : event.end.dateTime,
-    calendar: label, color, location: event.location || "", description: event.description || "", meeting,
+    startZone: event.start?.timeZone, endZone: event.end?.timeZone,
+    calendar: label, color, location: event.location || "", description: event.description || "", meeting, googleLink,
   };
 }
 
 module.exports = {
-  DAYS, MINUTES_PER_DAY, readSchedule, visibleTimeRange, minutesOfDay, addDays, mondayOf, sameDay, dateKey,
-  startOfDay, clockMinutes, clock, timeLabel, isoWeek, civilDate, spanForDay, placeTimed, placeAllDay,
-  readShadowFields, readRepeat, shadowRecord, shadowFields, visibleShadows, googleCalendarDisplay, googleEventResource, normalizeGoogleEvent,
+  DAYS, EVENT_DURATIONS, MINUTES_PER_DAY, readSchedule, visibleTimeRange, minutesOfDay, addDays, mondayOf, sameDay, dateKey,
+  startOfDay, clockMinutes, clock, timeLabel, isoWeek, civilDate, dateAndTime, spanForDay, placeTimed, placeWeekEvents, placeAllDay,
+  readShadowFields, readRepeat, shadowRecord, shadowFields, visibleShadows, latestOverdueTask, googleCalendarDisplay, googleEventResource, normalizeGoogleEvent,
+  moveEventToDay, googleEventTimes, resizeTimedEvent, shiftShadowSeries, googleSeriesRule, civilIndex,
 };
