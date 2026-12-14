@@ -5,15 +5,18 @@ const root = path.join(__dirname, "..");
 const target = path.join(root, "dist", "eventzoid");
 const read = (file) => fs.readFileSync(path.join(root, "src", file), "utf8");
 
-function bundleModule(name) {
-  return `const ${name} = (() => {\nconst module = { exports: {} };\n${read(name + ".js")}\nreturn module.exports;\n})();`;
+function bundleModule(name, binding = name) {
+  return `const ${binding} = (() => {\nconst module = { exports: {} };\n${read(name + ".js")}\nreturn module.exports;\n})();`;
 }
 
 fs.mkdirSync(target, { recursive: true });
 fs.writeFileSync(path.join(target, "main.js"), [
   '"use strict";', bundleModule("calendar"), bundleModule("google"), bundleModule("scratch"), bundleModule("weather"),
-  bundleModule("habits"), bundleModule("journal"), bundleModule("day"),
-  bundleModule("assist"), read("main.js"),
+  bundleModule("habits"), bundleModule("pickers"), bundleModule("hours"), bundleModule("journal"),
+  bundleModule("task-composer", "taskComposer"), bundleModule("task-list", "taskList"), bundleModule("day"), bundleModule("inbox"),
+  bundleModule("task-calendars", "taskCalendars"), bundleModule("workspaces"),
+  bundleModule("assist"), bundleModule("event-links-prototype", "eventLinksPrototype"),
+  bundleModule("codex-sessions-prototype", "codexSessionsPrototype"), read("main.js"),
 ].join("\n\n"));
 for (const file of ["manifest.json", "styles.css"]) {
   fs.copyFileSync(path.join(root, file), path.join(target, file));

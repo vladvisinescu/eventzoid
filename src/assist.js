@@ -1,6 +1,6 @@
 const { execFile } = require("node:child_process");
 const { request } = require("node:http");
-const { DAY_FOLDER, journalProjection } = typeof journal === "undefined" ? require("./journal") : journal;
+const { DAY_FOLDER, stripDayBaseEmbed } = typeof journal === "undefined" ? require("./journal") : journal;
 
 const LLAMA_PORT = 9931;
 const SOURCE_BYTES = 2800;
@@ -77,7 +77,7 @@ async function readWeekNotes(vault, first, after, signal) {
     catch { throw new Error("Could not read the week’s notes. Try again after the vault finishes updating."); }
     let body = text.replace(/^\uFEFF?---[ \t]*\r?\n(?:[^\n]*\n)*?---[ \t]*(?:\r?\n|$)/, "");
     if (file.path.startsWith(DAY_FOLDER + "/")) {
-      body = journalProjection(body).body;
+      body = stripDayBaseEmbed(body);
     }
     if (body.trim()) notes.push({ path: file.path, body: body.trim() });
   }

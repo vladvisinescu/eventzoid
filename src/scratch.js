@@ -11,6 +11,14 @@ function inScratch(path) {
   return path === SCRATCH_FOLDER || path.startsWith(SCRATCH_FOLDER + "/");
 }
 
+function isScratchFile(file) {
+  return file && inScratch(file.path) && ["md", "canvas"].includes(file.extension);
+}
+
+async function waitForSave(view) {
+  while (view.saving) await new Promise((resolve) => setTimeout(resolve, 20));
+}
+
 class ScratchView extends MarkdownView {
   constructor(leaf, plugin) {
     super(leaf);
@@ -19,36 +27,55 @@ class ScratchView extends MarkdownView {
     this.navigation = false;
     this.openTabs = [];
     this.tabSessions = new WeakMap();
+    this.canvasStates = new WeakMap();
+    this.selectedFile = null;
     this.noteOpen = Promise.resolve();
     this.creating = false;
   }
 
   getViewType() { return SCRATCH_VIEW_TYPE; }
-  getDisplayText() { return "Scratch"; }
+  getDisplayText() { return "Memo"; }
   getIcon() { return "notebook-pen"; }
 
   async onOpen() {
+    this.closing = false;
     await super.onOpen();
     this.contentEl.addClass("eventzoid-scratch");
 
     const toolbar = this.contentEl.createDiv("eventzoid-scratch-toolbar");
-    this.plugin.renderModes(toolbar, this.leaf);
-    this.newButton = toolbar.createEl("button", {
+    const actions = toolbar.createDiv("eventzoid-scratch-actions");
+    this.newCanvasButton = actions.createEl("button", {
+      cls: "mod-cta eventzoid-scratch-new", attr: { type: "button" },
+    });
+    setIcon(this.newCanvasButton.createSpan({ attr: { "aria-hidden": "true" } }), "layout-dashboard");
+    this.newCanvasButton.createSpan({ text: "New canvas" });
+    this.newCanvasButton.addEventListener("click", () => this.createCanvas());
+    this.newButton = actions.createEl("button", {
       cls: "mod-cta eventzoid-scratch-new", attr: { type: "button" },
     });
     setIcon(this.newButton.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
-    this.newButton.createSpan({ text: "New scratch note" });
+    this.newButton.createSpan({ text: "New memo" });
     this.newButton.addEventListener("click", () => this.createNote());
 
     const scroll = this.contentEl.createEl("nav", {
-      cls: "eventzoid-scratch-scroll", attr: { "aria-label": "Scratch notes, most recently edited first" },
+      cls: "eventzoid-scratch-scroll", attr: { "aria-label": "Memos and canvases, most recently edited first" },
     });
-    this.empty = scroll.createEl("p", { cls: "eventzoid-muted", text: "No scratch notes yet." });
+    this.empty = scroll.createEl("p", { cls: "eventzoid-muted", text: "No memos or canvases yet." });
     this.groups = scroll.createDiv("eventzoid-scratch-groups");
     this.tabs = this.contentEl.createDiv({
-      cls: "eventzoid-scratch-tabs", attr: { role: "tablist", "aria-label": "Open Scratch notes" },
+      cls: "eventzoid-scratch-tabs", attr: { role: "tablist", "aria-label": "Open memos and canvases" },
     });
     const panelId = "eventzoid-scratch-editor-" + randomUUID();
+    this.canvasPanel = this.contentEl.createDiv({
+      cls: "eventzoid-scratch-canvas", attr: { id: panelId + "-canvas", role: "tabpanel" },
+    });
+    this.canvasPanel.hidden = true;
+    this.canvasStatus = this.canvasPanel.createEl("p", { cls: "eventzoid-muted", attr: { role: "status" } });
+    this.canvasStatus.hidden = true;
+    this.canvasPanel.addEventListener("focusin", () => this.setCanvasFocus(true));
+    this.canvasPanel.addEventListener("focusout", (event) => {
+      if (!this.canvasPanel.contains(event.relatedTarget)) this.setCanvasFocus(false);
+    });
     this.editorPanels = new Map([
       ["source", this.contentEl.querySelector(":scope > .markdown-source-view")],
       ["preview", this.contentEl.querySelector(":scope > .markdown-reading-view")],
@@ -59,7 +86,7 @@ class ScratchView extends MarkdownView {
       panel.setAttribute("role", "tabpanel");
     }
     this.emptyEditor = this.contentEl.createEl("p", {
-      cls: "eventzoid-scratch-empty-editor eventzoid-muted", text: "Select a note to open a tab.",
+      cls: "eventzoid-scratch-empty-editor eventzoid-muted", text: "Select a memo or canvas to open a tab.",
     });
     this.renderNotes();
     this.renderTabs();
@@ -70,29 +97,41 @@ class ScratchView extends MarkdownView {
     this.registerEvent(vault.on("modify", update));
     this.registerEvent(vault.on("rename", (file, oldPath) => {
       if (!inScratch(oldPath) && !inScratch(file.path)) return;
-      if (!inScratch(file.path) && this.openTabs.includes(file)) this.closeTab(file, false);
+      const changedEditor = file === this.selectedFile && (file.extension === "canvas") !== !this.canvasPanel.hidden;
+      if ((!isScratchFile(file) || changedEditor) && this.openTabs.includes(file)) this.closeTab(file, false);
       this.renderNotes();
       this.renderTabs();
     }));
   }
 
   files() {
-    return this.app.vault.getMarkdownFiles().filter((file) => inScratch(file.path))
+    return this.app.vault.getFiles().filter(isScratchFile)
       .sort((a, b) => b.stat.mtime - a.stat.mtime || b.stat.ctime - a.stat.ctime || a.path.localeCompare(b.path));
   }
 
   getState() {
-    return { ...super.getState(), scratchTabs: this.openTabs.map(({ path }) => path) };
+    return { ...super.getState(), file: this.selectedFile?.path ?? null, scratchTabs: this.openTabs.map(({ path }) => path) };
   }
 
   async setState(state, result) {
-    const readFile = (path) => typeof path === "string" && inScratch(path) ? this.app.vault.getFileByPath(path) : null;
+    const readFile = (path) => {
+      if (typeof path !== "string" || !inScratch(path)) return null;
+      const file = this.app.vault.getFileByPath(path);
+      return isScratchFile(file) ? file : null;
+    };
     const hasTabs = Array.isArray(state.scratchTabs);
     const tabs = hasTabs ? [...new Set(state.scratchTabs.map(readFile).filter(Boolean))] : [];
-    const file = readFile(state.file) ?? tabs[0] ?? (hasTabs ? null : this.files()[0]);
+    const files = hasTabs ? [] : this.files();
+    const file = readFile(state.file) ?? tabs[0] ?? files.find(({ extension }) => extension === "md") ?? files[0] ?? null;
     if (file && !tabs.includes(file)) tabs.push(file);
-    await super.setState({ ...state, file: file?.path ?? null, mode: state.mode ?? "source" }, result);
+    const isCanvas = file?.extension === "canvas";
+    if (this.canvasView && (!isCanvas || this.canvasView.file !== file)) await this.closeCanvas();
+    await super.setState({ ...state, file: isCanvas ? null : file?.path ?? null, mode: state.mode ?? "source" }, result);
+    this.selectedFile = file;
     this.openTabs = tabs;
+    this.canvasPanel.hidden = !isCanvas;
+    this.contentEl.toggleClass("is-canvas", isCanvas);
+    if (isCanvas && !this.canvasView) await this.mountCanvas(file);
     this.renderNotes();
     this.renderTabs();
   }
@@ -103,21 +142,104 @@ class ScratchView extends MarkdownView {
   }
 
   async onDelete(file) {
-    const wasSelected = file === this.file;
     await super.onDelete(file);
     if (!inScratch(file.path)) return;
-    if (this.openTabs.includes(file)) await this.closeTab(file, false, wasSelected);
+    if (this.openTabs.includes(file)) await this.closeTab(file, false);
     this.renderNotes();
+  }
+
+  async onClose() {
+    this.closing = true;
+    this.trashDialog?.close();
+    try {
+      await this.closeCanvas();
+    } finally {
+      await super.onClose();
+    }
+  }
+
+  async mountCanvas(file) {
+    if (this.closing) return;
+    this.canvasStatus.hidden = true;
+    let view;
+    try {
+      this.plugin.requireCanvas();
+      const create = this.app.viewRegistry.getViewCreatorByType("canvas");
+      if (!create) throw new Error("The Canvas editor is unavailable.");
+      // Share Memo's owning leaf so Obsidian keeps its workspace tab and history.
+      view = create(this.leaf);
+      view.allowNoFile = true;
+      await view.open(this.canvasPanel);
+      await view.setState({ file: file.path, viewState: this.canvasStates.get(file) }, {});
+      if (view.file !== file) throw new Error("Could not load this canvas.");
+      if (this.closing) {
+        await view.close();
+        return;
+      }
+      view.onResize();
+      this.canvasView = view;
+    } catch (error) {
+      if (view) await view.close().catch(() => {});
+      this.canvasStatus.setText(error.message || "Could not open this canvas.");
+      this.canvasStatus.hidden = false;
+    }
+  }
+
+  async closeCanvas() {
+    const view = this.canvasView;
+    if (!view) return;
+    this.setCanvasFocus(false);
+    this.canvasView = null;
+    if (view.file) this.canvasStates.set(view.file, view.getState().viewState);
+    // Let an in-flight native autosave finish before close flushes pending edits.
+    await waitForSave(view);
+    await view.close();
+  }
+
+  setCanvasFocus(focused) {
+    const scope = this.canvasView?.scope;
+    if (!scope) return;
+    if (focused && this.scope !== scope) {
+      this.markdownScope = this.scope;
+      this.scope = scope;
+    } else if (!focused && this.scope === scope) {
+      this.scope = this.markdownScope;
+    }
+  }
+
+  onResize() {
+    super.onResize();
+    this.canvasView?.onResize();
+  }
+
+  setEphemeralState(state) {
+    if (this.canvasView) this.canvasView.setEphemeralState(state);
+    else super.setEphemeralState(state);
+  }
+
+  handleCut(event) {
+    if (this.canvasView) this.canvasView.handleCut(event);
+    else super.handleCut(event);
+  }
+
+  handleCopy(event) {
+    if (this.canvasView) this.canvasView.handleCopy(event);
+    else super.handleCopy(event);
+  }
+
+  handlePaste(event) {
+    if (this.canvasView) this.canvasView.handlePaste(event);
+    else super.handlePaste(event);
   }
 
   renderTabs() {
     if (!this.tabs) return;
     this.tabs.empty();
     this.tabs.hidden = this.openTabs.length === 0;
-    this.emptyEditor.hidden = Boolean(this.file) || !this.empty.hidden;
-    const panel = this.editorPanels.get(this.getMode());
+    this.emptyEditor.hidden = Boolean(this.selectedFile) || !this.empty.hidden;
     for (const [index, file] of this.openTabs.entries()) {
-      const selected = file === this.file;
+      const selected = file === this.selectedFile;
+      const panel = file.extension === "canvas" ? this.canvasPanel : this.editorPanels.get(this.getMode());
       const tab = this.tabs.createDiv({ cls: "eventzoid-scratch-tab", attr: { role: "presentation" } });
       tab.toggleClass("is-active", selected);
       tab.addEventListener("mousedown", (event) => {
@@ -161,7 +283,7 @@ class ScratchView extends MarkdownView {
   renderNotes() {
     if (!this.groups) return;
     const files = this.files();
-    this.contentEl.toggleClass("is-empty", !this.file);
+    this.contentEl.toggleClass("is-empty", !this.selectedFile);
     this.empty.hidden = files.length > 0;
     this.groups.empty();
     let day = "";
@@ -177,12 +299,78 @@ class ScratchView extends MarkdownView {
         list = group.createEl("ul", { cls: "eventzoid-scratch-list" });
       }
       const row = list.createEl("li");
-      const button = row.createEl("button", { attr: { type: "button", title: file.basename } });
-      if (file === this.file) button.setAttribute("aria-current", "true");
+      const button = row.createEl("button", {
+        cls: "eventzoid-scratch-open", attr: { type: "button", title: file.basename },
+      });
+      if (file === this.selectedFile) button.setAttribute("aria-current", "true");
       button.createSpan({ cls: "eventzoid-scratch-title", text: file.basename });
-      button.createEl("time", { text: timeFormat.format(modified), attr: { datetime: modified.toISOString() } });
+      const canvas = file.extension === "canvas";
+      button.createEl("time", {
+        text: (canvas ? "Canvas · " : "") + timeFormat.format(modified), attr: { datetime: modified.toISOString() },
+      });
       button.addEventListener("click", () => this.openNote(file));
+      const trashLabel = "Move " + file.basename + " to Trash";
+      const trash = row.createEl("button", {
+        cls: "eventzoid-scratch-trash" + (canvas ? "" : " eventzoid-memo-trash"), attr: { type: "button", "aria-label": trashLabel, title: trashLabel },
+      });
+      setIcon(trash, "trash-2");
+      trash.addEventListener("click", () => this.confirmTrash(file));
     }
+  }
+
+  confirmTrash(file) {
+    if (this.trashDialog?.open) return;
+    const path = file.path;
+    const title = file.extension === "canvas" ? "Move canvas to Trash?" : "Move memo to Trash?";
+    const modal = this.contentEl.createEl("dialog", { cls: "eventzoid-dialog", attr: { "aria-label": title } });
+    this.trashDialog = modal;
+    const header = modal.createDiv("eventzoid-dialog-heading");
+    header.createEl("h3", { text: title });
+    const close = header.createEl("button", {
+      cls: "eventzoid-icon-button", attr: { type: "button", "aria-label": "Close", title: "Close" },
+    });
+    setIcon(close, "x");
+    close.addEventListener("click", () => modal.close());
+    modal.createEl("p", { text: file.name });
+    const status = modal.createDiv({ cls: "eventzoid-save-status", attr: { role: "alert" } });
+    const footer = modal.createDiv("eventzoid-dialog-actions eventzoid-routine-actions");
+    const cancel = footer.createEl("button", { text: "Cancel", attr: { type: "button" } });
+    const move = footer.createEl("button", { text: "Move to Trash", cls: "mod-warning", attr: { type: "button" } });
+    cancel.addEventListener("click", () => modal.close());
+    const { vault } = this.app;
+    const stillCurrent = () => file.path === path && isScratchFile(file) && vault.getFileByPath(path) === file;
+    move.addEventListener("click", async () => {
+      if (move.disabled) return;
+      move.disabled = true;
+      status.empty();
+      try {
+        if (stillCurrent() && this.openTabs.includes(file)) {
+          if (this.file === file) await waitForSave(this);
+          await this.closeTab(file, false);
+          if (this.openTabs.includes(file)) throw new Error("Could not close the file before moving it to Trash.");
+        }
+        if (!modal.open) return;
+        if (!stillCurrent()) throw new Error("This file moved or is already gone.");
+        await vault.trash(file, true);
+        modal.close();
+      } catch (error) {
+        status.setText(error.message || "Could not move the file to Trash.");
+      } finally {
+        move.disabled = false;
+      }
+    });
+    modal.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      modal.close();
+    }, true);
+    modal.addEventListener("close", () => {
+      if (this.trashDialog === modal) this.trashDialog = null;
+      modal.remove();
+    });
+    modal.showModal();
+    cancel.focus();
   }
 
   async createNote() {
@@ -193,10 +381,23 @@ class ScratchView extends MarkdownView {
       const file = await this.plugin.createScratchNote();
       if (this.leaf.view === this) await this.openNote(file, true);
     } catch {
-      new Notice("Could not create the scratch note.");
+      new Notice("Could not create the memo.");
     } finally {
       this.creating = false;
       this.newButton.disabled = false;
+    }
+  }
+
+  async createCanvas() {
+    if (this.newCanvasButton.disabled) return;
+    this.newCanvasButton.disabled = true;
+    try {
+      const file = await this.plugin.createScratchCanvas();
+      if (this.leaf.view === this) await this.openNote(file, true);
+    } catch (error) {
+      new Notice(error.message || "Could not create the canvas.");
+    } finally {
+      this.newCanvasButton.disabled = false;
     }
   }
 
@@ -207,21 +408,21 @@ class ScratchView extends MarkdownView {
     }), focus, isNew);
   }
 
-  closeTab(file, focus = true, wasSelected = false) {
+  closeTab(file, focus = true) {
     return this.changeTabs(() => {
       const index = this.openTabs.indexOf(file);
       const tabs = this.openTabs.filter((open) => open !== file);
-      const active = this.file === file || (!this.file && wasSelected);
+      const active = this.selectedFile === file;
       this.tabSessions.delete(file);
-      return { file: active ? tabs[index] ?? tabs.at(-1) ?? null : this.file, tabs };
+      return { file: active ? tabs[index] ?? tabs.at(-1) ?? null : this.selectedFile, tabs };
     }, focus ? "tab" : null);
   }
 
   changeTabs(change, focus, isNew = false) {
     this.noteOpen = this.noteOpen.then(async () => {
-      if (this.leaf.view !== this) return;
+      if (this.closing || this.leaf.view !== this) return;
       const { file, tabs } = change();
-      const switched = this.file !== file;
+      const switched = this.selectedFile !== file;
       const state = this.leaf.getViewState();
       if (switched && this.file && tabs.includes(this.file)) {
         this.tabSessions.set(this.file, {
@@ -240,16 +441,20 @@ class ScratchView extends MarkdownView {
         },
       }, session?.editor);
       this.app.workspace.requestSaveLayout();
-      if (this.leaf.view !== this || this.file !== file) return;
-      if (isNew && file) this.editor.setCursor(this.editor.lastLine(), 0);
-      if (focus === "editor" && file && this.getMode() === "source") this.editor.focus();
+      if (this.leaf.view !== this || this.selectedFile !== file) return;
+      if (focus === "editor" && this.canvasView) {
+        this.canvasView.setEphemeralState(isNew ? { rename: "all" } : { focus: true });
+      } else if (file?.extension === "md") {
+        if (isNew) this.editor.setCursor(this.editor.lastLine(), 0);
+        if (focus === "editor" && this.getMode() === "source") this.editor.focus();
+      }
       if (focus === "tab") {
         const target = this.tabs.querySelector('[aria-selected="true"]') ?? this.groups.querySelector("button") ?? this.newButton;
         target.focus();
       }
-    }).catch(() => new Notice("Could not open the scratch note."));
+    }).catch(() => new Notice("Could not switch Memo tabs."));
     return this.noteOpen;
   }
 }
 
-module.exports = { ScratchView, SCRATCH_VIEW_TYPE, SCRATCH_FOLDER };
+module.exports = { ScratchView, SCRATCH_VIEW_TYPE, SCRATCH_FOLDER, waitForSave };

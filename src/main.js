@@ -2,9 +2,10 @@ const { ItemView, MarkdownView, Plugin, Notice, TFile, setIcon } = require("obsi
 const { randomUUID } = require("node:crypto");
 
 const {
-  DAYS, readSchedule, visibleTimeRange, minutesOfDay, addDays, mondayOf, sameDay, dateKey,
-  startOfDay, clockMinutes, clock, timeLabel, isoWeek, civilDate, spanForDay, placeTimed, placeAllDay,
-  readShadowFields, readRepeat, shadowFields, visibleShadows, googleCalendarDisplay, googleEventResource, normalizeGoogleEvent,
+  DAYS, MINUTES_PER_DAY, readSchedule, visibleTimeRange, minutesOfDay, addDays, mondayOf, sameDay, dateKey,
+  startOfDay, clockMinutes, clock, timeLabel, isoWeek, civilDate, dateAndTime, spanForDay, placeTimed, placeWeekEvents,
+  readShadowFields, readRepeat, shadowRecord, shadowFields, visibleShadows, latestOverdueTask, googleCalendarDisplay, googleEventResource, normalizeGoogleEvent,
+  moveEventToDay, googleEventTimes, resizeTimedEvent, shiftShadowSeries, googleSeriesRule, civilIndex,
 } = calendar;
 const {
   GoogleCalendar, googleCalendarVisible, googleCalendarWritable, parseGoogleClient, openBrowser, GOOGLE_SETUP_URL, CALENDAR_API_SETUP,
@@ -12,14 +13,18 @@ const {
 const { ScratchView, SCRATCH_VIEW_TYPE, SCRATCH_FOLDER } = scratch;
 const { Weather, readWeatherLocation, WEATHER_SOURCE } = weather;
 const { DayView, DAY_VIEW_TYPE, TYPE_PROPERTY } = day;
-const { RoutineStore, routineMarkerSpan, windowHours } = habits;
+const { InboxView, INBOX_VIEW_TYPE } = inbox;
+const { dropdown, renderHoursSettings } = hours;
+const { createPickerField, dismissPicker } = pickers;
+const { RoutineStore, routineMinute, windowHours } = habits;
 const { ASSIST_FIELDS, LlamaClient, readAssistSettings, readWeekNotes } = assist;
 
 const VIEW_TYPE = "eventzoid-week";
-const NOTES_VIEW_TYPE = "eventzoid-day-notes";
+const LEGACY_NOTES_VIEW_TYPE = "eventzoid-day-notes";
 const NOTE_FOLDER = "EventZoid Notes";
 const DATE_PROPERTY = "eventzoid-date";
 const EVENT_PROPERTY = "eventzoid-event";
+const WEEK_HABIT_PLACEMENTS = [["header", "Day header"], ["inline", "Inline in calendar"], ["hidden", "Hidden"]];
 const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const dateFormat = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
 const eventTabDateFormat = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" });
@@ -37,18 +42,44 @@ function renderEventDetails(parent, event) {
   const meta = parent.createDiv("eventzoid-event-meta");
   meta.createSpan("eventzoid-source-dot");
   meta.createSpan({ text: event.calendar });
+  if (event.taskDone) meta.createSpan({ text: "Completed" });
+  else if (event.taskInProgress) meta.createSpan({ text: "In progress" });
   parent.createEl("p", { text: eventWhen(event) });
   if (event.location) parent.createEl("p", { text: event.location });
-  if (typeof event.meeting === "string" && /^https:\/\//i.test(event.meeting)) {
-    const join = parent.createEl("button", { text: "Join meeting", attr: { type: "button" } });
-    join.addEventListener("click", () => openBrowser(event.meeting).catch(() => new Notice("Could not open the meeting link.")));
-  }
   if (event.description) {
     const template = parent.ownerDocument.createElement("template");
     template.innerHTML = event.description.replace(/<br\s*\/?\s*>|<\/(?:p|div)>/gi, "\n");
     for (const el of template.content.querySelectorAll("script,style")) el.remove();
     parent.createEl("p", { cls: "eventzoid-description", text: template.content.textContent.trim() });
   }
+}
+
+function inputField(parent, labelText, type, value) {
+  const label = parent.createEl("label");
+  label.createSpan({ text: labelText });
+  const field = label.createEl("input", { attr: { type } });
+  field.value = value;
+  return field;
+}
+
+function createDialog(parent, title, mayClose = () => true) {
+  const dialog = parent.createEl("dialog", { cls: "eventzoid-dialog", attr: { "aria-label": title } });
+  const heading = dialog.createDiv("eventzoid-dialog-heading");
+  heading.createEl("h3", { text: title });
+  const close = heading.createEl("button", {
+    cls: "eventzoid-icon-button", attr: { type: "button", "aria-label": "Close", title: "Close" },
+  });
+  setIcon(close, "x");
+  close.addEventListener("click", () => { if (mayClose()) dialog.close(); });
+  dialog.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (dismissPicker(dialog.ownerDocument)) return;
+    if (mayClose()) dialog.close();
+  }, true);
+  dialog.addEventListener("close", () => dialog.remove());
+  return dialog;
 }
 
 class EventZoidView extends ItemView {
@@ -58,6 +89,7 @@ class EventZoidView extends ItemView {
     this.calendarDay = new Date();
     this.week = mondayOf(this.calendarDay);
     this.events = [];
+    this.timedEventCards = new Map();
     this.weekRoutines = [];
     this.routineLoadId = 0;
     this.googleGroups = [];
@@ -77,7 +109,8 @@ class EventZoidView extends ItemView {
   async onOpen() {
     this.contentEl.empty();
     this.contentEl.addClass("eventzoid");
-    const toolbar = this.contentEl.createDiv("eventzoid-toolbar");
+    const calendarPane = this.contentEl.createDiv("eventzoid-calendar-pane");
+    const toolbar = calendarPane.createDiv("eventzoid-toolbar");
     const period = toolbar.createDiv("eventzoid-period");
     const headingId = "eventzoid-week-heading-" + randomUUID();
     this.heading = period.createEl("h2", { attr: { id: headingId, "aria-live": "polite" } });
@@ -87,46 +120,43 @@ class EventZoidView extends ItemView {
     controls.createEl("button", { text: "Today", attr: { type: "button" } })
       .addEventListener("click", () => this.go(new Date()));
     this.iconButton(controls, "Next week", "chevron-right", () => this.go(addDays(this.calendarDay, 7)));
-    this.plugin.renderModes(controls, this.leaf);
 
     const actions = toolbar.createDiv("eventzoid-controls eventzoid-actions");
-    actions.createSpan({ cls: "eventzoid-zone", text: displayZone });
-    this.iconButton(actions, "New shadow event", "plus", () => this.editEvent());
-    this.iconButton(actions, "New Google event", "calendar-plus", () => this.openGoogleEvent());
+    const addEvent = actions.createEl("button", {
+      cls: "eventzoid-icon-button eventzoid-add-event", attr: { type: "button", "aria-haspopup": "dialog" },
+    });
+    setIcon(addEvent.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
+    addEvent.createSpan({ text: "Add event" });
+    addEvent.addEventListener("click", () => this.openAddEvent());
     const calendars = this.iconButton(actions, "Calendars", "list-filter", () => this.openCalendars());
     calendars.createSpan({ cls: "eventzoid-calendars-label", text: "Calendars" });
     this.accountButton = this.iconButton(actions, "Google Calendar", "cloud", () => this.openAccount());
-    this.status = this.contentEl.createDiv({ cls: "eventzoid-status", attr: { role: "status" } });
     this.iconButton(actions, "Find an event this week", "search", () => this.openSearch());
     this.addAssist(actions);
+    this.privateCalendarsButton = this.iconButton(actions, "Show private calendars", "eye-off", () => {
+      this.plugin.showPrivateTaskCalendars = !this.plugin.showPrivateTaskCalendars;
+      this.plugin.redraw();
+    });
     this.iconButton(actions, "Weather location", "cloud-sun", () => this.openWeatherLocation());
     this.iconButton(actions, "Work hours", "settings-2", () => this.openSchedule());
 
-    this.scroller = this.contentEl.createDiv({
+    this.scroller = calendarPane.createDiv({
       cls: "eventzoid-scroll",
       attr: {
         tabindex: "0", role: "region", "aria-labelledby": headingId,
-        "aria-description": "Week time grid. Double-click an empty slot to create a shadow event.",
+        "aria-description": "Week time grid. Double-click an empty slot to create a task event. Drag a timed event onto the grid or drag an all-day event from Day to a date heading.",
       },
     });
     const table = this.scroller.createDiv("eventzoid-table");
     const head = table.createDiv("eventzoid-head");
     this.headers = head.createDiv("eventzoid-row eventzoid-header");
     this.headers.createDiv("eventzoid-corner");
-    this.dateLabels = DAYS.map(() => this.headers.createDiv("eventzoid-date"));
-    this.allDay = head.createDiv({
-      cls: "eventzoid-row eventzoid-all-day", attr: { title: "Double-click an empty day here to create an all-day shadow event." },
+    this.dateLabels = DAYS.map((_, index) => {
+      const header = this.headers.createDiv("eventzoid-date");
+      this.registerRescheduleDrop(header, index, true);
+      return header;
     });
-    this.allDay.addEventListener("dblclick", (event) => {
-      if (event.target !== this.allDay) return;
-      const index = this.dateLabels.findIndex((header) => {
-        const { left, right } = header.getBoundingClientRect();
-        return event.clientX >= left && event.clientX < right;
-      });
-      if (index < 0) return;
-      const day = dateKey(addDays(this.week, index));
-      this.editEvent(null, "series", { allDay: true, start: day, end: day });
-    });
+    this.habitRow = head.createDiv("eventzoid-row eventzoid-week-habits");
 
     this.body = table.createDiv("eventzoid-row eventzoid-body");
     this.times = this.body.createDiv("eventzoid-times");
@@ -134,28 +164,27 @@ class EventZoidView extends ItemView {
       const column = this.body.createDiv("eventzoid-day");
       column.createDiv({ cls: "eventzoid-band", attr: { "aria-hidden": "true" } });
       const timed = column.createDiv({
-        cls: "eventzoid-timed", attr: { title: "Double-click an empty time to create a shadow event." },
+        cls: "eventzoid-timed", attr: { title: "Double-click an empty time to create a task event." },
       });
+      this.registerRescheduleDrop(timed, index, false);
       timed.addEventListener("dblclick", (event) => {
         if (event.target !== timed) return;
         const { top, height } = timed.getBoundingClientRect();
         if (!height) return;
         const { from, to } = this.timeRange;
-        const minute = from + (event.clientY - top) / height * (to - from);
-        const snapped = Math.floor(minute / 15) * 15;
-        const slot = Math.max(from, Math.min(to - 1, snapped));
+        // A rendered slot boundary can fall up to half a pixel below the reported click.
+        const minute = from + (event.clientY - top + 0.5) / height * (to - from);
+        const slot = Math.max(from, Math.floor(Math.min(to - 1, minute) / 15) * 15);
         const start = startOfDay(addDays(this.week, index));
         start.setMinutes(slot);
-        const end = new Date(start);
-        end.setMinutes(end.getMinutes() + 60);
-        this.editEvent(null, "series", {
+        this.plugin.eventEditorFor(this).editEvent(null, "series", {
           start: dateKey(start) + "T" + clock(start.getTime()),
-          end: dateKey(end) + "T" + clock(end.getTime()),
         });
       });
       const now = column.createDiv({ cls: "eventzoid-now", attr: { "aria-hidden": "true" } });
       return { column, timed, now };
     });
+    this.eventLinks = new eventLinksPrototype.EventLinksPrototype(this.contentEl, this.body);
 
     this.render();
     this.reloadRoutines();
@@ -173,6 +202,7 @@ class EventZoidView extends ItemView {
     const win = this.scroller.ownerDocument.defaultView;
     this.gridObserver = new win.ResizeObserver(() => {
       if (this.body.clientHeight !== this.renderedBodyHeight) this.render();
+      else this.eventLinks?.draw();
       if (this.assistPopover?.matches(":popover-open")) this.positionAssist();
     });
     this.gridObserver.observe(this.body);
@@ -180,14 +210,19 @@ class EventZoidView extends ItemView {
   }
 
   async onClose() {
+    this.clearDropSlotPreview();
     this.scroller?.ownerDocument.defaultView.clearInterval(this.minuteTimer);
     this.gridObserver?.disconnect();
+    this.eventLinks?.dispose();
+    this.eventLinks = null;
     this.dialog?.close();
     this.assistLoad?.abort();
     this.assistSummary?.abort();
     this.assistPopover?.remove();
     this.fetchId++;
     this.routineLoadId++;
+    this.eventInspector?.dispose();
+    this.eventInspector = null;
   }
 
   iconButton(parent, label, icon, callback) {
@@ -210,6 +245,7 @@ class EventZoidView extends ItemView {
     this.calendarDay = day;
     const week = mondayOf(day);
     if (sameDay(week, this.week)) return;
+    this.eventInspector?.hide(false);
     this.googleGroups = [];
     this.weekRoutines = [];
     this.week = week;
@@ -227,7 +263,7 @@ class EventZoidView extends ItemView {
   }
 
   routineDays() {
-    return Array.from({ length: DAYS.length + 1 }, (_, index) => dateKey(addDays(this.week, index - 1)));
+    return DAYS.map((_, index) => dateKey(addDays(this.week, index)));
   }
 
   async reloadRoutines() {
@@ -250,35 +286,122 @@ class EventZoidView extends ItemView {
   async reloadGoogle() {
     const id = ++this.fetchId;
     const google = this.plugin.google;
-    this.accountButton.classList.toggle("is-connected", google.connected());
-    if (!google.connected()) {
+    const connected = google.connected();
+    this.googleLoadError = "";
+    this.accountButton.classList.toggle("is-connected", connected);
+    this.accountButton.classList.remove("is-error");
+    this.accountButton.setAttribute("title", connected ? "Google Calendar" : "Sign in to Google Calendar");
+    this.accountButton.removeAttribute("aria-description");
+    if (!connected) {
       this.googleGroups = [];
       this.googleCalendars = null;
-      this.status.setText("Sign in to show Google Calendar events.");
       this.render();
       return;
     }
-    this.status.setText("Loading Google Calendar…");
-    this.status.classList.remove("is-error");
     try {
       const first = startOfDay(this.week);
       const after = startOfDay(addDays(this.week, 7));
       const calendars = await google.listCalendars();
       if (id !== this.fetchId) return;
       this.googleCalendars = calendars;
-      const visible = calendars.filter((calendar) => googleCalendarVisible(calendar, this.plugin.googleVisibility));
-      const groups = await google.weekEvents(first, after, visible);
+      const groups = await this.plugin.fetchGoogleGroups(first, after, calendars);
       if (id !== this.fetchId) return;
-      this.googleGroups = groups.map(({ source, items }) => ({
-        source, events: items.map((item) => normalizeGoogleEvent(item, source)).filter(Boolean),
-      }));
-      this.status.empty();
+      this.googleGroups = groups;
       this.render();
+      this.eventInspector?.refreshGoogleEvent(groups);
     } catch (error) {
       if (id !== this.fetchId) return;
-      this.status.setText(error.message || "Google Calendar is temporarily unavailable.");
-      this.status.classList.add("is-error");
+      this.googleLoadError = error.message || "Google Calendar is temporarily unavailable.";
+      this.accountButton.classList.add("is-error");
+      this.accountButton.setAttribute("title", this.googleLoadError);
+      this.accountButton.setAttribute("aria-description", this.googleLoadError);
     }
+  }
+
+  registerRescheduleDrop(element, index, allDay) {
+    const proposeDrop = (clientY) => {
+      const active = this.plugin.eventDrag;
+      if (!active || active.event.allDay !== allDay) return null;
+      const { event, day, grabbed } = active;
+      const target = addDays(this.week, index);
+      let minute;
+      let targetDay = target;
+      if (!allDay) {
+        const { top, height } = element.getBoundingClientRect();
+        if (!height || !Number.isFinite(clientY)) return null;
+        const { from, to } = this.timeRange;
+        const dropMinute = from + (clientY - top) / height * (to - from);
+        const newMinute = clockMinutes(new Date(event.startMs)) + dropMinute - grabbed;
+        const rounded = Math.round(newMinute / 15) * 15;
+        targetDay = addDays(target, Math.floor(rounded / 1440));
+        minute = ((rounded % 1440) + 1440) % 1440;
+      }
+      const next = moveEventToDay(event, day, dateKey(targetDay), minute);
+      return { next, dropDay: dateKey(target) };
+    };
+    element.addEventListener("dragover", (drag) => {
+      const proposal = proposeDrop(drag.clientY);
+      if (!proposal) return;
+      drag.preventDefault();
+      if (drag.dataTransfer) drag.dataTransfer.dropEffect = "move";
+      if (proposal.next) this.showDropSlotPreview(element, proposal.next);
+      else this.clearDropSlotPreview();
+    });
+    element.addEventListener("dragleave", (drag) => {
+      if (!drag.relatedTarget?.nodeType || !element.contains(drag.relatedTarget)) this.clearDropSlotPreview(element);
+    });
+    element.addEventListener("drop", (drag) => {
+      const proposal = proposeDrop(drag.clientY);
+      this.clearDropSlotPreview();
+      if (!proposal) return;
+      drag.preventDefault();
+      drag.stopPropagation();
+      const { event, initiator } = this.plugin.eventDrag;
+      this.plugin.eventDrag = null;
+      const { next, dropDay } = proposal;
+      if (!next) {
+        new Notice("That local time isn't available. Choose a different time.");
+        return;
+      }
+      if (next.startMs === event.startMs && next.endMs === event.endMs) return;
+      this.plugin.openRescheduleDialog(this.contentEl, event, next, {
+        position: { x: drag.clientX, y: drag.clientY }, dropDay, initiator,
+      });
+    });
+  }
+
+  showDropSlotPreview(target, next) {
+    const previous = this.dropSlotPreview;
+    const { startMs, endMs } = next;
+    if (previous?.target === target && previous.startMs === startMs && previous.endMs === endMs) return;
+    this.clearDropSlotPreview();
+    const nodes = [];
+    target.classList.add("is-eventzoid-drop-target");
+    if (next.allDay) {
+      nodes.push(target.createSpan({ cls: "eventzoid-pending-day", text: next.title, attr: { "aria-hidden": "true" } }));
+    } else {
+      const { from, to } = this.timeRange;
+      const duration = to - from;
+      const label = clock(startMs) + "–" + clock(endMs);
+      for (const [index, { timed }] of this.columns.entries()) {
+        const span = spanForDay(next, addDays(this.week, index), this.timeRange);
+        if (!span) continue;
+        const slot = timed.createDiv({ cls: "eventzoid-drop-slot", attr: { "aria-hidden": "true" } });
+        slot.style.top = ((span.start - from) * 100 / duration) + "%";
+        slot.style.height = ((span.end - span.start) * 100 / duration) + "%";
+        slot.createSpan({ text: label });
+        nodes.push(slot);
+      }
+    }
+    this.dropSlotPreview = { target, startMs, endMs, nodes };
+  }
+
+  clearDropSlotPreview(target = this.dropSlotPreview?.target) {
+    const preview = this.dropSlotPreview;
+    if (!preview || preview.target !== target) return;
+    preview.target.classList.remove("is-eventzoid-drop-target");
+    for (const node of preview.nodes) node.remove();
+    this.dropSlotPreview = null;
   }
 
   updateSchedule() {
@@ -306,8 +429,10 @@ class EventZoidView extends ItemView {
     for (const [index, { column }] of this.columns.entries()) column.toggleClass("is-workday", days.includes(index));
   }
 
-  updateToday() {
-    const today = new Date();
+  updateToday(today = new Date()) {
+    const time = today.getTime();
+    const dimPast = this.plugin.dimPastWeekEvents === true;
+    for (const [card, endMs] of this.timedEventCards) card.toggleClass("is-past", dimPast && endMs <= time);
     const { from, to } = this.timeRange;
     const minute = clockMinutes(today);
     const inRange = minute >= from && minute < to;
@@ -323,7 +448,25 @@ class EventZoidView extends ItemView {
     }
   }
 
+  updateDayHighlights(openDays = this.plugin.openDayDates()) {
+    for (const [index, header] of this.dateLabels.entries()) {
+      const openInDay = openDays.has(dateKey(addDays(this.week, index)));
+      header.toggleClass("is-open-in-day", openInDay);
+      const button = header.querySelector(".eventzoid-date-number");
+      if (openInDay) button?.setAttribute("aria-description", "Open in the Day dashboard");
+      else button?.removeAttribute("aria-description");
+    }
+  }
+
   render() {
+    this.clearDropSlotPreview();
+    this.eventLinks?.resetCards();
+    this.timedEventCards.clear();
+    const showPrivate = String(Boolean(this.plugin.showPrivateTaskCalendars));
+    if (this.privateCalendarsButton?.getAttribute("aria-pressed") !== showPrivate) {
+      this.privateCalendarsButton?.setAttribute("aria-pressed", showPrivate);
+      if (this.privateCalendarsButton) setIcon(this.privateCalendarsButton, showPrivate === "true" ? "eye" : "eye-off");
+    }
     const dates = DAYS.map((_, index) => addDays(this.week, index));
     const first = dates[0];
     const last = dates[6];
@@ -336,26 +479,18 @@ class EventZoidView extends ItemView {
     const days = dates.map(dateKey);
     const start = startOfDay(first).getTime();
     const end = startOfDay(addDays(last, 1)).getTime();
-    const googleEvents = this.googleGroups.filter(({ source }) => googleCalendarVisible(source, this.plugin.googleVisibility))
-      .flatMap(({ events }) => events);
-    this.events = [...googleEvents, ...visibleShadows(this.plugin.shadows, first, addDays(last, 1))]
+    const googleEvents = this.plugin.visibleGoogleEvents(this.googleGroups);
+    this.events = this.plugin.previewEvents([...googleEvents, ...this.plugin.visibleLocalEvents(first, addDays(last, 1))], false)
       .filter((event) => event.startMs < end && event.endMs > start)
       .sort((a, b) => a.startMs - b.startMs || a.title.localeCompare(b.title));
-    this.allDay.empty();
-    this.allDay.createSpan({ cls: "eventzoid-all-day-label", text: "All-day" });
-    for (const { event, first, after, lane } of placeAllDay(this.events, days)) {
-      for (let col = first; col < after; col++) {
-        const card = this.eventCard(this.allDay, event, days[col], 0);
-        card.style.gridColumn = String(col + 2);
-        card.style.gridRow = String(lane + 1);
-      }
-    }
+    this.renderHabitRow();
 
     this.updateSchedule();
     const { from, to } = this.timeRange;
     const duration = to - from;
     this.renderedBodyHeight = this.body.clientHeight;
     const minuteHeight = this.columns[0].column.clientHeight / duration;
+    const inlineHabits = this.plugin.weekHabitPlacement === "inline";
     for (const [index, { timed }] of this.columns.entries()) {
       const date = dates[index];
       const header = this.dateLabels[index];
@@ -372,52 +507,40 @@ class EventZoidView extends ItemView {
       });
       const forecast = this.forecast.get(days[index]);
       if (forecast) this.renderWeatherButton(header, date, forecast);
+      const pending = this.plugin.reschedulePreview;
+      if (pending?.next.allDay && pending.dropDay === days[index]) {
+        header.createSpan({ cls: "eventzoid-pending-day", text: pending.next.title, attr: { "aria-hidden": "true" } });
+      }
       timed.empty();
       const spans = this.events.filter((event) => !event.allDay)
         .map((event) => spanForDay(event, date, this.timeRange)).filter(Boolean);
-      if (this.plugin.showRoutines && minuteHeight > 0) {
-        const duration = 18 / minuteHeight;
-        for (const entry of this.weekRoutines[index + 1] ?? []) {
-          const span = routineMarkerSpan(entry, this.timeRange, duration);
-          if (span) spans.push({ ...span, routineDay: days[index] });
-        }
-        for (const entry of this.weekRoutines[index] ?? []) {
-          const span = routineMarkerSpan(entry, this.timeRange, duration, true);
-          if (span && (index === 0 || !routineMarkerSpan(entry, this.timeRange, duration))) {
-            spans.push({ ...span, routineDay: dateKey(addDays(date, -1)) });
-          }
-        }
-      }
-      for (const { event, routine, routineDay, start, end, lane, lanes } of placeTimed(spans)) {
-        const card = routine ? this.routineCard(timed, routine, routineDay) :
-          this.eventCard(timed, event, days[index], (end - start) * minuteHeight);
+      const eventLayer = timed.createDiv("eventzoid-timed-events");
+      for (const { event, start, end, lane, lanes, left, width, labelOverlapped } of placeWeekEvents(spans, minuteHeight)) {
+        let card = this.plugin.eventCard(eventLayer, event, days[index], (click) => this.openEventSidebar(event, days[index], click.currentTarget),
+          (end - start) * minuteHeight, { start, end, minuteHeight, from, to, parent: this.contentEl });
+        if (!event.isReschedulePreview) this.timedEventCards.set(card.querySelector(".eventzoid-event") ?? card, event.endMs);
+        if (this.eventLinks) card = this.eventLinks.addCard(event, days[index], card);
         card.style.top = ((start - from) * 100 / duration) + "%";
         card.style.height = ((end - start) * 100 / duration) + "%";
-        card.style.left = "calc(" + lane * 100 / lanes + "% + 3px)";
-        card.style.width = "calc(" + 100 / lanes + "% - 6px)";
+        card.style.left = `calc(${left}% + 3px)`;
+        card.style.width = `calc(${width}% - 6px)`;
+        card.style.setProperty("--eventzoid-event-lane", lane);
+        card.style.setProperty("--eventzoid-event-lanes", lanes);
+        card.toggleClass("has-overlapping-label", labelOverlapped);
       }
+      if (inlineHabits) this.renderInlineHabits(timed, this.weekRoutines[index] ?? [], spans, minuteHeight);
     }
     this.updateToday();
+    this.updateDayHighlights();
+    this.eventLinks?.draw();
   }
 
   openDialog(title) {
     this.dialog?.close();
-    const dialog = this.contentEl.createEl("dialog", {
-      cls: "eventzoid-dialog", attr: { "aria-label": title },
-    });
+    const dialog = createDialog(this.contentEl, title);
     this.dialog = dialog;
-    const heading = dialog.createDiv("eventzoid-dialog-heading");
-    heading.createEl("h3", { text: title });
-    this.iconButton(heading, "Close", "x", () => dialog.close());
-    dialog.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      dialog.close();
-    }, true);
     dialog.addEventListener("close", () => {
       if (this.dialog === dialog) this.dialog = null;
-      dialog.remove();
     });
     return dialog;
   }
@@ -606,330 +729,156 @@ class EventZoidView extends ItemView {
       if (!results.childElementCount) results.createEl("p", { text: "No events found." });
     };
     input.addEventListener("input", render);
+    this.refreshSearchResults = render;
+    dialog.addEventListener("close", () => {
+      if (this.refreshSearchResults === render) this.refreshSearchResults = null;
+    });
     render();
     dialog.showModal();
     input.focus();
   }
 
-  input(parent, labelText, type, value) {
-    const label = parent.createEl("label");
-    label.createSpan({ text: labelText });
-    const field = label.createEl("input", { attr: { type } });
-    field.value = value;
-    return field;
-  }
-
   openSchedule() {
-    const dialog = this.openDialog("Work hours");
-    const { schedule } = this.plugin;
-    const form = dialog.createEl("form", { cls: "eventzoid-settings" });
-
-    const weekdays = form.createEl("fieldset", { cls: "eventzoid-weekdays" });
-    weekdays.createEl("legend", { text: "Workdays" });
-    const dayInputs = DAYS.map((day, index) => {
-      const label = weekdays.createEl("label");
-      const input = label.createEl("input", { attr: { type: "checkbox" } });
-      input.checked = schedule.days.includes(index);
-      label.createSpan({ text: day });
-      return input;
-    });
-
-    const times = form.createDiv("eventzoid-time-settings");
-    const start = this.input(times, "Work starts", "text", schedule.start);
-    const end = this.input(times, "Work ends", "text", schedule.end);
-
-    const view = form.createEl("fieldset", { cls: "eventzoid-visible-settings" });
-    view.createEl("legend", { text: "Visible hours" });
-    const mode = view.createEl("select", { attr: { "aria-label": "Visible hours" } });
-    for (const [value, text] of [["full", "Full day"], ["work", "Work hours"], ["custom", "Custom range"]]) {
-      mode.createEl("option", { value, text });
-    }
-    mode.value = schedule.visible.mode;
-    const visibleTimes = view.createDiv("eventzoid-time-settings");
-    const visibleStart = this.input(visibleTimes, "Show from", "text", schedule.visible.start);
-    const visibleEnd = this.input(visibleTimes, "Show until", "text", schedule.visible.end);
-    const updateVisibleInputs = () => { visibleTimes.hidden = mode.value !== "custom"; };
-    mode.addEventListener("change", updateVisibleInputs);
-    updateVisibleInputs();
-    for (const field of [start, end, visibleStart, visibleEnd]) field.maxLength = 5;
-    form.createEl("p", {
-      cls: "setting-item-description",
-      text: "Use 24-hour times such as 09:00 or 17:30. Enter 24:00 for midnight at the end of the day.",
-    });
-    const save = form.createEl("button", { text: "Save schedule", cls: "mod-cta", attr: { type: "submit" } });
-    const status = form.createDiv({ cls: "eventzoid-save-status", attr: { role: "status" } });
-
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const startTime = start.value.trim();
-      const endTime = end.value.trim();
-      if (!(minutesOfDay(startTime) < minutesOfDay(endTime, true))) {
-        status.setText("Enter valid work hours with the end later than the start.");
-        return;
-      }
-      const customStart = visibleStart.value.trim();
-      const customEnd = visibleEnd.value.trim();
-      const validCustom = minutesOfDay(customStart) < minutesOfDay(customEnd, true);
-      if (mode.value === "custom" && !validCustom) {
-        status.setText("Enter a visible range with the end later than the start.");
-        return;
-      }
-
-      save.disabled = true;
-      status.empty();
-      try {
-        await this.plugin.saveSchedule({
-          days: dayInputs.flatMap((input, index) => input.checked ? [index] : []),
-          start: startTime,
-          end: endTime,
-          visible: {
-            mode: mode.value,
-            start: validCustom ? customStart : schedule.visible.start,
-            end: validCustom ? customEnd : schedule.visible.end,
-          },
-        });
-        dialog.close();
-        new Notice("Week hours saved.");
-      } catch {
-        status.setText("Could not save the schedule.");
-        save.disabled = false;
-      }
-    });
+    const dialog = this.openDialog("Calendar settings");
+    renderHoursSettings(dialog, this.plugin, dateKey(this.calendarDay));
     dialog.showModal();
   }
 
-  eventCard(parent, event, day, height) {
-    const card = parent.createEl("button", {
-      cls: "eventzoid-event " + (event.allDay ? "eventzoid-pill" : "eventzoid-card"),
-      attr: { type: "button", "aria-label": event.title, title: event.title + " · " + event.calendar },
+  renderHabitRow() {
+    const row = this.habitRow;
+    row.empty();
+    const entriesByDay = this.plugin.weekHabitPlacement === "inline"
+      ? this.weekRoutines.map((entries) => entries.filter((entry) => !entry.time && !entry.window))
+      : this.weekRoutines;
+    row.hidden = this.plugin.weekHabitPlacement === "hidden" || !entriesByDay.some((entries) => entries.length);
+    if (row.hidden) return;
+    row.createSpan({ cls: "eventzoid-week-habits-label", text: "Habits" });
+    for (const [index, routines] of entriesByDay.entries()) {
+      const entries = [...routines].sort((a, b) => routineMinute(a) - routineMinute(b));
+      for (const [position, entry] of entries.entries()) {
+        const card = this.weekHabitCard(row, entry);
+        card.style.gridColumn = String(index + 2);
+        card.style.gridRow = String(position + 1);
+      }
+    }
+  }
+
+  renderInlineHabits(timed, entries, eventSpans, minuteHeight) {
+    if (!(minuteHeight > 0) || !entries.length) return;
+    const { from, to } = this.timeRange;
+    const height = 18;
+    const lastTop = Math.max(0, (to - from) * minuteHeight - height);
+    const spans = entries.flatMap((entry) => {
+      const minute = routineMinute(entry);
+      if (!Number.isFinite(minute) || minute >= to) return [];
+      const endMinute = entry.window ? minutesOfDay(entry.window.end) : minute;
+      const endOfWindow = endMinute < minute ? MINUTES_PER_DAY : endMinute;
+      if (minute < from && endOfWindow <= from) return [];
+
+      const top = Math.min(lastTop, Math.max(0, (minute - from) * minuteHeight));
+      const overlaps = eventSpans.some(({ start, end }) =>
+        (start - from) * minuteHeight < top + height && (end - from) * minuteHeight > top);
+      const start = Math.min(lastTop, top + (overlaps ? 10 : 0));
+      return [{ entry, start, end: start + height, overlaps }];
     });
-    card.toggleClass("is-shadow", event.source === "shadow");
-    if (event.color) card.style.setProperty("--eventzoid-event-color", event.color);
-    const copy = card.createSpan("eventzoid-event-copy");
-    copy.createSpan({ cls: "eventzoid-event-title", text: event.title });
-    if (height >= 31) {
-      copy.createSpan({ cls: "eventzoid-event-time", text: clock(event.startMs) + "–" + clock(event.endMs) });
+    for (const { entry, start, overlaps, lane, lanes } of placeTimed(spans)) {
+      const card = this.weekHabitCard(timed, entry);
+      card.addClass("eventzoid-routine-inline");
+      const inset = overlaps ? 0.25 : 0;
+      card.style.top = `${start}px`;
+      card.style.height = `${height}px`;
+      card.style.left = `calc(${(lane + inset) * 100 / lanes}% + 3px)`;
+      card.style.width = `calc(${(1 - inset) * 100 / lanes}% - 6px)`;
     }
-    const count = this.plugin.notesForCard(event, day).length;
-    if (count) {
-      card.setAttribute("aria-description", count + (count === 1 ? " event note" : " event notes"));
-      const badge = card.createSpan({ cls: "eventzoid-note-count", attr: { "aria-hidden": "true" } });
-      setIcon(badge.createSpan(), "file-text");
-      badge.createSpan({ text: String(count) });
-    }
-    card.addEventListener("click", () => this.openEventSidebar(event, day));
+  }
+
+  weekHabitCard(parent, entry) {
+    const timing = entry.window?.label ?? entry.time;
+    const name = timing ? `${entry.title} · ${timing}` : entry.title;
+    const state = entry.checkedAt ? "Checked in" : "Pending";
+    const timingDetail = entry.window ? ` · ${windowHours(entry.window)}` : "";
+    const card = parent.createDiv({
+      cls: "eventzoid-event eventzoid-pill eventzoid-routine-card",
+      attr: { title: `${name}${timingDetail} · ${state}` },
+    });
+    setIcon(card.createSpan({ attr: { "aria-hidden": "true" } }), entry.checkedAt ? "check-circle-2" : "circle");
+    card.createSpan({ cls: "eventzoid-event-title", text: entry.title });
+    if (timing) card.createSpan({ cls: "eventzoid-event-time", text: timing });
     return card;
   }
 
-  openEventSidebar(event, day) {
-    this.go(civilDate(day)).then(() => this.plugin.showEventNotes(event, day, this.leaf))
+  openEventSidebar(event, day, trigger) {
+    this.go(civilDate(day)).then(() => this.plugin.showEventNotes(event, day, this.leaf, trigger))
       .catch(() => new Notice("Could not open the event sidebar."));
   }
 
-  routineCard(parent, entry, day) {
-    const when = entry.window ? entry.window.label + " · " + windowHours(entry.window) : entry.time;
-    const label = entry.title + " · " + when + " · " + (entry.kind === "habit" ? "Habit" : "Medication");
-    const card = parent.createEl("button", {
-      cls: "eventzoid-event eventzoid-card eventzoid-routine-card",
-      attr: { type: "button", "aria-label": label, title: label },
+  openAddEvent(initial = "task") {
+    const dialog = this.openDialog("Add event");
+    dialog.addClass("eventzoid-event-creator");
+    const tabs = dialog.createDiv({ cls: "eventzoid-dialog-tabs", attr: { role: "tablist", "aria-label": "Event type" } });
+    const panels = dialog.createDiv();
+    const id = "eventzoid-event-type-" + randomUUID();
+    const types = [["task", "Task event", (panel) => this.plugin.eventEditorFor(this).editEvent(null, "series", null, null, { dialog, panel })],
+      ["google", "Google Calendar event", (panel) => this.renderGoogleEventForm(dialog, panel)]];
+    const items = types.map(([key, text, render]) => {
+      const tabId = id + "-" + key;
+      const button = tabs.createEl("button", {
+        text, attr: { type: "button", role: "tab", id: tabId, "aria-controls": tabId + "-panel" },
+      });
+      const panel = panels.createDiv({ attr: { role: "tabpanel", id: tabId + "-panel", "aria-labelledby": tabId, tabindex: "0" } });
+      return { key, button, panel, render, loaded: false };
     });
-    setIcon(card.createSpan({ attr: { "aria-hidden": "true" } }), entry.checkedAt ? "check-circle-2" : "circle");
-    card.createSpan({ cls: "eventzoid-event-title", text: entry.title + (entry.window ? " · " + entry.window.label : "") });
-    card.addEventListener("click", () => {
-      this.plugin.openDay(day, this.leaf).then((leaf) => leaf.view.focusRoutine(entry.key))
-        .catch(() => new Notice("Could not open the routine in Day."));
-    });
-    return card;
-  }
-
-  chooseScope(event, action) {
-    if (!event.series) {
-      if (action === "edit") this.editEvent(event, "series");
-      else this.confirmDelete(event, "series");
-      return;
-    }
-    const dialog = this.openDialog(action === "edit" ? "Edit recurring shadow event" : "Delete recurring shadow event");
-    const choice = dialog.createDiv("eventzoid-dialog-actions");
-    for (const [scope, label] of [["occurrence", "This occurrence"], ["series", "Whole series"]]) {
-      choice.createEl("button", { text: label, attr: { type: "button" } })
-        .addEventListener("click", () => {
-          if (action === "edit") this.editEvent(event, scope);
-          else this.confirmDelete(event, scope);
-        });
-    }
-    dialog.showModal();
-  }
-
-  confirmDelete(event, scope) {
-    const dialog = this.openDialog(scope === "occurrence" ? "Delete this occurrence?" :
-      event.series ? "Delete the whole series?" : "Delete shadow event?");
-    dialog.createEl("p", { text: event.title });
-    dialog.createEl("p", { cls: "eventzoid-muted", text: "Dated notes stay in your vault." });
-    const button = dialog.createEl("button", { text: "Delete", cls: "mod-warning", attr: { type: "button" } });
-    button.addEventListener("click", async () => {
-      button.disabled = true;
-      try {
-        await this.plugin.deleteShadow(event, scope);
-        dialog.close();
-      } catch (error) {
-        new Notice(error.message);
-        button.disabled = false;
+    const select = (index) => {
+      for (const [i, { button, panel }] of items.entries()) {
+        button.setAttribute("aria-selected", String(index === i));
+        button.tabIndex = index === i ? 0 : -1;
+        panel.hidden = index !== i;
       }
-    });
-    dialog.showModal();
-  }
-
-  editEvent(event = null, scope = "series", draft = null) {
-    const editingOccurrence = scope === "occurrence";
-    const original = event && !editingOccurrence ? this.plugin.getShadow(event.shadowId) : event;
-    if (event && !original) {
-      new Notice("This shadow event no longer exists.");
-      return;
-    }
-    const dialog = this.openDialog(event ? (editingOccurrence ? "Edit this occurrence" : event.series ? "Edit whole series" : "Edit shadow event") : "New shadow event");
-    const form = dialog.createEl("form", { cls: "eventzoid-event-form" });
-    const { title, startDate, readFields } = this.eventFields(form, original ?? draft);
-    const repeats = editingOccurrence ? null : this.repeatFields(form, original, startDate);
-    const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
-    const save = form.createEl("button", { text: "Save shadow event", cls: "mod-cta", attr: { type: "submit" } });
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fields = readFields();
-      if (!fields) {
-        status.setText("Enter a title and a valid time range.");
-        return;
-      }
-      const repeat = readRepeat(repeats?.(), fields);
-      if (!repeat) {
-        status.setText("Choose at least one weekday and a repeat end date on or after the start.");
-        return;
-      }
-      save.disabled = true;
-      try {
-        await this.plugin.saveShadow(event, scope, fields, repeat);
-        dialog.close();
-        // Editing the series from a future occurrence keeps the viewed week in place.
-        if (!event || editingOccurrence || !event.series) {
-          await this.go(new Date(fields.startMs));
-        }
-      } catch (error) {
-        status.setText(error.message || "Could not save the shadow event.");
-        save.disabled = false;
-      }
-    });
-    dialog.showModal();
-    title.focus();
-  }
-
-  eventFields(form, original) {
-    const title = this.input(form, "Title", "text", original?.title ?? "");
-    title.required = true;
-    const allDayLabel = form.createEl("label", { cls: "eventzoid-checkbox" });
-    const allDay = allDayLabel.createEl("input", { attr: { type: "checkbox" } });
-    allDay.checked = original?.allDay ?? false;
-    allDayLabel.createSpan({ text: "All-day" });
-    const today = new Date();
-    const day = sameDay(this.week, mondayOf(today)) ? today : this.week;
-    const defaultStart = this.plugin.schedule.start;
-    const defaultEnd = startOfDay(day);
-    defaultEnd.setMinutes(minutesOfDay(defaultStart) + 60);
-    const [existingStart, existingStartTime] = (original?.start || "").split("T");
-    const [existingEnd, existingEndTime] = (original?.end || "").split("T");
-    const dates = form.createDiv("eventzoid-form-dates");
-    const startDate = this.input(dates, "Start date", "date", existingStart || dateKey(day));
-    const startTime = this.input(dates, "Start time", "time", existingStartTime || defaultStart);
-    const endDate = this.input(dates, "End date", "date", existingEnd || dateKey(defaultEnd));
-    const endTime = this.input(dates, "End time", "time", existingEndTime || clock(defaultEnd.getTime()));
-    for (const field of [startDate, startTime, endDate, endTime]) field.required = true;
-    const toggleTimes = () => {
-      for (const field of [startTime, endTime]) {
-        field.disabled = allDay.checked;
-        field.parentElement.hidden = allDay.checked;
+      const tab = items[index];
+      tab.button.focus();
+      if (!tab.loaded) {
+        tab.loaded = true;
+        tab.render(tab.panel);
       }
     };
-    allDay.addEventListener("change", toggleTimes);
-    startDate.addEventListener("change", () => {
-      if (endDate.value < startDate.value) endDate.value = startDate.value;
-    });
-    toggleTimes();
-    const location = this.input(form, "Location", "text", original?.location || "");
-    const descriptionField = form.createEl("label");
-    descriptionField.createSpan({ text: "Description" });
-    const description = descriptionField.createEl("textarea", { attr: { rows: "2" } });
-    description.value = original?.description || "";
-    return {
-      title, startDate,
-      readFields: () => readShadowFields({
-        title: title.value, allDay: allDay.checked, location: location.value, description: description.value,
-        start: startDate.value + (allDay.checked ? "" : "T" + startTime.value),
-        end: endDate.value + (allDay.checked ? "" : "T" + endTime.value),
-      }),
-    };
-  }
-
-  repeatFields(form, original, startDate, forGoogle = false) {
-    const label = form.createEl("label");
-    label.createSpan({ text: "Repeat" });
-    const select = label.createEl("select");
-    const options = [["none", "Never"], ["daily", "Daily"], ["weekly", "Weekly"]];
-    if (forGoogle) options.push(["monthly", "Monthly"], ["yearly", "Yearly"]);
-    for (const [value, text] of options) {
-      select.createEl("option", { value, text });
+    for (const [index, { button }] of items.entries()) {
+      button.addEventListener("click", () => select(index));
+      button.addEventListener("keydown", (event) => {
+        const { key } = event;
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
+        event.preventDefault();
+        const next = key === "Home" ? 0 : key === "End" ? items.length - 1 : (index + 1) % items.length;
+        select(next);
+      });
     }
-    select.value = original?.repeat?.type ?? "none";
-    const group = form.createEl("fieldset", { cls: "eventzoid-weekdays" });
-    group.createEl("legend", { text: "Repeat on" });
-    let weekdaysChanged = false;
-    const weekdays = DAYS.map((name, i) => {
-      const weekday = (i + 1) % 7;
-      const label = group.createEl("label");
-      const input = label.createEl("input", { attr: { type: "checkbox" } });
-      const startingDay = civilDate(startDate.value)?.getDay();
-      input.checked = original?.repeat?.weekdays?.length
-        ? original.repeat.weekdays.includes(weekday) : startingDay === weekday;
-      input.addEventListener("change", () => { weekdaysChanged = true; });
-      label.createSpan({ text: name.slice(0, 3) });
-      return { input, weekday };
-    });
-    if (!original) startDate.addEventListener("change", () => {
-      if (weekdaysChanged) return;
-      const weekday = civilDate(startDate.value)?.getDay();
-      for (const entry of weekdays) entry.input.checked = entry.weekday === weekday;
-    });
-    const until = this.input(form, "Repeat until (optional)", "date", original?.repeat?.until ?? "");
-    const toggleRepeat = () => {
-      group.hidden = select.value !== "weekly";
-      until.parentElement.hidden = select.value === "none";
-    };
-    select.addEventListener("change", toggleRepeat);
-    toggleRepeat();
-    return () => ({
-      type: select.value,
-      weekdays: weekdays.filter(({ input }) => input.checked).map(({ weekday }) => weekday),
-      until: select.value === "none" ? "" : until.value,
-    });
+    dialog.showModal();
+    select(items.findIndex(({ key }) => key === initial));
   }
 
-  async openGoogleEvent() {
+  async renderGoogleEventForm(dialog, panel) {
     const connection = this.plugin.google;
+    const reopen = () => {
+      panel.empty();
+      this.renderGoogleEventForm(dialog, panel);
+    };
     if (!connection.connected()) {
-      this.openAccount();
+      panel.createEl("p", { text: "Connect a Google account to add events to Google Calendar." });
+      this.renderGoogleSignIn(dialog, panel, reopen);
       return;
     }
     if (!connection.canCreateEvents()) {
-      this.openGooglePermissions();
+      this.renderGooglePermissions(dialog, panel, reopen);
       return;
     }
 
-    const dialog = this.openDialog("New Google event");
-    dialog.addClass("eventzoid-google-event-dialog");
-    const loading = dialog.createEl("p", { cls: "eventzoid-muted", text: "Loading writable calendars…" });
-    dialog.showModal();
+    const loading = panel.createEl("p", { cls: "eventzoid-muted", text: "Loading writable calendars…", attr: { role: "status" } });
     let calendars;
     try {
       calendars = (await connection.listCalendars()).filter(googleCalendarWritable);
     } catch (error) {
+      if (!dialog.open) return;
       loading.setText(error.message || "Could not load Google calendars.");
+      panel.createEl("button", { text: "Retry", attr: { type: "button" } }).addEventListener("click", reopen);
       return;
     }
     if (!dialog.open) return;
@@ -938,13 +887,13 @@ class EventZoidView extends ItemView {
       return;
     }
     loading.remove();
-    const form = dialog.createEl("form", { cls: "eventzoid-event-form" });
+    const form = panel.createEl("form", { cls: "eventzoid-event-form" });
     const calendarField = form.createEl("label");
     calendarField.createSpan({ text: "Google calendar" });
     const picker = calendarField.createEl("select");
     const rows = calendars.map((calendar) => ({ calendar, ...googleCalendarDisplay(calendar) }));
     rows.sort((a, b) => Number(Boolean(b.calendar.primary)) - Number(Boolean(a.calendar.primary)) || a.label.localeCompare(b.label));
-    for (const { calendar, label } of rows) picker.createEl("option", { value: calendar.id, text: label });
+    for (const { calendar, label } of rows) picker.createEl("option", { text: label, attr: { value: calendar.id } });
     const preferred = calendars.find((calendar) => calendar.id === this.plugin.lastGoogleCalendar)
       ?? rows.find(({ calendar }) => googleCalendarVisible(calendar, this.plugin.googleVisibility))?.calendar;
     if (preferred) picker.value = preferred.id;
@@ -955,8 +904,8 @@ class EventZoidView extends ItemView {
     };
     picker.addEventListener("change", updateVisibility);
     updateVisibility();
-    const { title, startDate, readFields } = this.eventFields(form);
-    const repeats = this.repeatFields(form, null, startDate, true);
+    const { startDate, readFields } = this.plugin.eventEditorFor(this).eventFields(form);
+    const repeats = this.plugin.eventEditorFor(this).repeatFields(form, null, startDate, true);
     const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
     const save = form.createEl("button", { text: "Create Google event", cls: "mod-cta", attr: { type: "submit" } });
     let submission;
@@ -982,21 +931,26 @@ class EventZoidView extends ItemView {
         const sameWeek = sameDay(mondayOf(date), this.week);
         await this.go(date);
         if (sameWeek) this.reloadGoogle();
+        for (const view of this.plugin.dayViews()) view.reloadGoogle();
         new Notice("Google event created.");
       } catch (error) {
         status.setText(error.message || "Could not create the Google event.");
         save.disabled = false;
       }
     });
-    title.focus();
   }
 
   openGooglePermissions() {
+    const dialog = this.openDialog("Enable Google Calendar write access");
+    this.renderGooglePermissions(dialog, dialog, () => this.openAccount());
+    dialog.showModal();
+  }
+
+  renderGooglePermissions(dialog, panel, onAuthorized) {
     const connection = this.plugin.google;
-    const dialog = this.openDialog("Enable Google event creation");
-    dialog.createEl("p", { text: "Google requires event write permission. Continue with the same Google account to enable creation for calendars you can edit." });
-    const button = dialog.createEl("button", { text: "Continue to Google", cls: "mod-cta", attr: { type: "button" } });
-    const status = dialog.createDiv({ cls: "eventzoid-form-status", attr: { role: "status" } });
+    panel.createEl("p", { text: "Continue with the same Google account to enable writing to calendars you can edit." });
+    const button = panel.createEl("button", { text: "Continue to Google", cls: "mod-cta", attr: { type: "button" } });
+    const status = panel.createDiv({ cls: "eventzoid-form-status", attr: { role: "status" } });
     let authorizing = false;
     dialog.addEventListener("close", () => { if (authorizing) connection.cancelSignIn(); });
     button.addEventListener("click", async () => {
@@ -1011,35 +965,24 @@ class EventZoidView extends ItemView {
         this.googleGroups = [];
         this.render();
         this.plugin.reloadGoogle();
-        this.openGoogleEvent();
+        onAuthorized();
       } catch (error) {
         authorizing = button.disabled = false;
         if (dialog.open) status.setText(error.message || "Could not enable Google event creation.");
       }
     });
-    dialog.showModal();
   }
 
   async openCalendars() {
     const dialog = this.openDialog("Calendars");
-    const local = dialog.createDiv({ cls: "eventzoid-calendar-list", attr: { role: "group", "aria-label": "Local calendars" } });
-    const row = local.createEl("label", { cls: "eventzoid-calendar-choice" });
-    const routines = row.createEl("input", { attr: { type: "checkbox" } });
-    routines.checked = this.plugin.showRoutines;
-    const dot = row.createSpan({ cls: "eventzoid-source-dot", attr: { "aria-hidden": "true" } });
-    dot.style.setProperty("--eventzoid-event-color", "var(--text-muted)");
-    row.createSpan({ text: "Timed routines" });
-    routines.addEventListener("change", async () => {
-      routines.disabled = true;
-      try {
-        await this.plugin.queueSave((state) => { state.showRoutines = routines.checked; });
-      } catch {
-        routines.checked = this.plugin.showRoutines;
-        new Notice("Could not save your routine calendar choice.");
-      } finally {
-        routines.disabled = false;
-      }
-    });
+    const local = dialog.createDiv({ cls: "eventzoid-calendar-list", attr: { role: "group", "aria-label": "Week display" } });
+    this.plugin.renderHabitPlacement(local);
+
+    const pastRow = local.createEl("label", { cls: "eventzoid-calendar-choice" });
+    const past = pastRow.createEl("input", { attr: { type: "checkbox" } });
+    pastRow.createSpan({ text: "Dim past events" });
+    this.plugin.bindCalendarPreference(past, "checked", "dimPastWeekEvents");
+    this.renderTaskCalendars(dialog);
     const connection = this.plugin.google;
     if (!connection.connected()) {
       dialog.createEl("p", { text: "Connect Google Calendar to choose which calendars to show." });
@@ -1099,6 +1042,101 @@ class EventZoidView extends ItemView {
     }
   }
 
+  renderTaskCalendars(dialog) {
+    dialog.createEl("h4", { text: "Task calendars" });
+    const list = dialog.createDiv({ cls: "eventzoid-calendar-list", attr: { role: "group", "aria-label": "Task calendars" } });
+    for (const calendar of this.plugin.taskStore.calendars) {
+      const { id, name, color, isPrivate } = calendar;
+      const row = list.createDiv("eventzoid-task-calendar-row");
+      const label = row.createEl("label", { cls: "eventzoid-calendar-choice" });
+      const visible = label.createEl("input", { attr: { type: "checkbox" } });
+      visible.checked = this.plugin.taskVisibility[id] !== false;
+      const dot = label.createSpan({ cls: "eventzoid-source-dot", attr: { "aria-hidden": "true" } });
+      dot.style.setProperty("--eventzoid-event-color", color);
+      label.createSpan({ cls: "eventzoid-task-calendar-name", text: name, attr: { title: name } });
+      visible.addEventListener("change", async () => {
+        visible.disabled = true;
+        try {
+          await this.plugin.queueSave((state) => { state.taskVisibility = { ...state.taskVisibility, [id]: visible.checked }; });
+        } catch {
+          visible.checked = this.plugin.taskVisibility[id] !== false;
+          new Notice("Could not save your task calendar visibility.");
+        } finally {
+          visible.disabled = false;
+        }
+      });
+      const picker = this.plugin.eventEditorFor(this).taskColorPicker(row, "Color for " + name, color.toUpperCase());
+      let savedColor = picker.value;
+      picker.addEventListener("change", async () => {
+        picker.disabled = true;
+        try {
+          await this.plugin.taskStore.recolor(id, picker.value);
+          savedColor = picker.value;
+          dot.style.setProperty("--eventzoid-event-color", savedColor);
+          await this.plugin.refreshTaskCalendars();
+        } catch (error) {
+          picker.value = savedColor;
+          new Notice(error.message || "Could not change the calendar color.");
+        } finally {
+          picker.disabled = false;
+        }
+      });
+      const privateLabel = row.createEl("label", { cls: "eventzoid-task-calendar-private" });
+      const privateToggle = privateLabel.createEl("input", { attr: { type: "checkbox", "aria-label": "Private calendar: " + name } });
+      privateToggle.checked = isPrivate;
+      privateLabel.createSpan({ text: "Private" });
+      privateToggle.addEventListener("change", async () => {
+        privateToggle.disabled = true;
+        try {
+          await this.plugin.taskStore.setPrivate(id, privateToggle.checked);
+          await this.plugin.refreshTaskCalendars();
+        } catch (error) {
+          privateToggle.checked = this.plugin.taskStore.calendars.find((item) => item.id === id)?.isPrivate ?? isPrivate;
+          new Notice(error.message || "Could not save your task calendar privacy.");
+        } finally {
+          privateToggle.disabled = false;
+        }
+      });
+      this.iconButton(row, "Open " + name + " task note", "file-text", () => {
+        this.app.workspace.openLinkText(calendar.file.path, "", true).catch(() => new Notice("Could not open the task note."));
+      });
+    }
+    const actions = dialog.createDiv("eventzoid-dialog-actions");
+    actions.createEl("button", { text: "New task calendar", cls: "mod-cta", attr: { type: "button" } })
+      .addEventListener("click", () => this.plugin.eventEditorFor(this).createTaskCalendar(() => this.openCalendars()));
+    const count = this.plugin.shadows.length;
+    if (count) {
+      actions.createEl("button", { text: "Import shadow events (" + count + ")", attr: { type: "button" } })
+        .addEventListener("click", () => {
+          if (this.plugin.taskStore.calendars.length) this.openShadowMigration();
+          else this.plugin.eventEditorFor(this).createTaskCalendar((id) => this.openShadowMigration(id));
+        });
+    }
+  }
+
+  openShadowMigration(calendarId) {
+    const dialog = this.openDialog("Import shadow events");
+    const form = dialog.createEl("form", { cls: "eventzoid-event-form" });
+    form.createEl("p", { text: "Move existing shadow events into a task calendar. Repeats and linked notes carry over." });
+    const calendarChoice = this.plugin.eventEditorFor(this).taskCalendarPicker(form, calendarId);
+    const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
+    const save = form.createEl("button", { text: "Import events", cls: "mod-cta", attr: { type: "submit" } });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (save.disabled) return;
+      save.disabled = true;
+      try {
+        await this.plugin.migrateShadows(calendarChoice.value);
+        dialog.close();
+        this.openCalendars();
+      } catch (error) {
+        status.setText(error.message || "Could not import the shadow events.");
+        save.disabled = false;
+      }
+    });
+    dialog.showModal();
+  }
+
   async reloadWeather() {
     const location = this.plugin.weatherLocation;
     if (location !== this.forecastLocation) {
@@ -1147,7 +1185,7 @@ class EventZoidView extends ItemView {
     const location = this.plugin.weatherLocation;
     if (location) dialog.createEl("p", { text: location.label });
     const form = dialog.createEl("form", { cls: "eventzoid-event-form" });
-    const city = this.input(form, "City", "search", "");
+    const city = inputField(form, "City", "search", "");
     city.required = true;
     city.minLength = 2;
     const actions = form.createDiv("eventzoid-dialog-actions");
@@ -1202,10 +1240,15 @@ class EventZoidView extends ItemView {
     const connection = this.plugin.google;
     const dialog = this.openDialog("Google Calendar");
     dialog.createEl("p", { text: connection.connected()
-      ? connection.canCreateEvents() ? "Connected with permission to create Google events." : "Connected with read-only access."
+      ? connection.canCreateEvents() ? "Connected with permission to create and reschedule eligible Google events." : "Connected with read-only access."
       : "Connect an account to see existing Google Calendar events and calendar colours." });
+    if (this.googleLoadError) dialog.createEl("p", { cls: "eventzoid-form-status", text: this.googleLoadError });
     const actions = dialog.createDiv("eventzoid-dialog-actions");
     if (connection.connected()) {
+      if (!connection.canCreateEvents()) {
+        actions.createEl("button", { text: "Enable Google write access", attr: { type: "button" } })
+          .addEventListener("click", () => this.openGooglePermissions());
+      }
       actions.createEl("button", { text: "Refresh Google events", cls: "mod-cta", attr: { type: "button" } })
         .addEventListener("click", () => { dialog.close(); this.plugin.reloadGoogle(); });
       actions.createEl("button", { text: "Disconnect Google", attr: { type: "button" } })
@@ -1218,16 +1261,22 @@ class EventZoidView extends ItemView {
       return;
     }
 
+    this.renderGoogleSignIn(dialog, dialog, () => dialog.close(), actions);
+    dialog.showModal();
+  }
+
+  renderGoogleSignIn(dialog, panel, onConnected, actions = panel.createDiv("eventzoid-dialog-actions")) {
+    const connection = this.plugin.google;
     const setup = actions.createEl("button", { text: "Open Google Personal setup", attr: { type: "button" } });
     const api = actions.createEl("button", { text: "Enable Calendar API", attr: { type: "button" } });
     setup.addEventListener("click", () => openBrowser(GOOGLE_SETUP_URL));
     api.addEventListener("click", () => openBrowser(CALENDAR_API_SETUP));
-    const fileLabel = dialog.createEl("label", { cls: "eventzoid-client-file" });
+    const fileLabel = panel.createEl("label", { cls: "eventzoid-client-file" });
     fileLabel.createSpan({ text: "Choose Google client JSON" });
     const input = fileLabel.createEl("input", { attr: { type: "file", accept: ".json,application/json" } });
-    const signIn = dialog.createEl("button", { text: "Sign in with Google", cls: "mod-cta", attr: { type: "button" } });
+    const signIn = panel.createEl("button", { text: "Sign in with Google", cls: "mod-cta", attr: { type: "button" } });
     signIn.disabled = true;
-    const status = dialog.createDiv({ cls: "eventzoid-form-status", attr: { role: "status" } });
+    const status = panel.createDiv({ cls: "eventzoid-form-status", attr: { role: "status" } });
     let client;
     let inProgress = false;
     input.addEventListener("change", async () => {
@@ -1259,7 +1308,7 @@ class EventZoidView extends ItemView {
       try {
         await connection.signIn(client);
         inProgress = false;
-        dialog.close();
+        if (dialog.open) onConnected();
         this.plugin.reloadGoogle();
       } catch (error) {
         inProgress = false;
@@ -1269,98 +1318,660 @@ class EventZoidView extends ItemView {
         signIn.disabled = false;
       }
     });
-    dialog.showModal();
   }
 }
 
-class DateNotesView extends ItemView {
-  constructor(leaf, plugin) {
-    super(leaf);
-    this.plugin = plugin;
+class EventEditor {
+  constructor(owner) {
+    this.owner = owner;
+    this.plugin = owner.plugin;
+  }
+
+  openDialog(title, event) {
+    let panel;
+    if (this.owner instanceof EventZoidView) {
+      panel = this.owner.openDialog(title);
+    } else {
+      this.owner.routineDialog?.close();
+      panel = this.owner.routineFormDialog?.(title) ?? createDialog(this.owner.contentEl, title);
+      this.owner.routineDialog = panel;
+      panel.addEventListener("close", () => {
+        if (this.owner.routineDialog === panel) this.owner.routineDialog = null;
+      });
+    }
+    if (event?.taskCalendarId) {
+      this.taskDialog = { panel, id: event.shadowId };
+      panel.addEventListener("close", () => {
+        if (this.taskDialog?.panel === panel) this.taskDialog = null;
+      });
+    }
+    return panel;
+  }
+
+  closeHiddenTaskDialog() {
+    if (this.taskDialog && this.plugin.isTaskHidden(this.taskDialog.id)) this.taskDialog.panel.close();
+  }
+
+  chooseScope(event, action) {
+    if (this.plugin.isTaskHidden(event.shadowId)) return;
+    if (!event.series) {
+      if (action === "edit") this.editEvent(event, "series");
+      else this.confirmDelete(event, "series");
+      return;
+    }
+    const dialog = this.openDialog(action === "edit" ? "Edit recurring event" : "Delete recurring event", event);
+    const choice = dialog.createDiv("eventzoid-dialog-actions");
+    for (const [scope, label] of [["occurrence", "This occurrence"], ["series", "Whole series"]]) {
+      choice.createEl("button", { text: label, attr: { type: "button" } })
+        .addEventListener("click", () => {
+          if (action === "edit") this.editEvent(event, scope);
+          else this.confirmDelete(event, scope);
+        });
+    }
+    dialog.showModal();
+  }
+
+  confirmDelete(event, scope) {
+    const dialog = this.openDialog(scope === "occurrence" ? "Delete this occurrence?" :
+      event.series ? "Delete the whole series?" : event.taskCalendarId ? "Delete task event?" : "Delete shadow event?", event);
+    dialog.createEl("p", { text: event.title });
+    dialog.createEl("p", { cls: "eventzoid-muted", text: "Dated notes stay in your vault." });
+    const button = dialog.createEl("button", { text: "Delete", cls: "mod-warning", attr: { type: "button" } });
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        await this.plugin.deleteShadow(event, scope);
+        dialog.close();
+      } catch (error) {
+        new Notice(error.message);
+        button.disabled = false;
+      }
+    });
+    dialog.showModal();
+  }
+
+  editGoogleDetails(event) {
+    if (!this.plugin.canEditGoogleEvent(event)) return;
+    const dialog = this.openDialog(event.series ? "Edit this Google occurrence" : "Edit Google event");
+    const form = dialog.createEl("form", { cls: "eventzoid-event-form" });
+    const title = inputField(form, "Title", "text", event.title);
+    title.required = true;
+    const location = inputField(form, "Location", "text", event.location);
+    const field = form.createEl("label", { text: "Description" });
+    const description = field.createEl("textarea", { attr: { rows: "3" } });
+    description.value = event.description ?? "";
+    const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
+    const save = form.createEl("button", { text: "Save changes", cls: "mod-cta", attr: { type: "submit" } });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (save.disabled || !title.value.trim()) return;
+      const details = { title: title.value.trim(), location: location.value.trim(), description: description.value.trim() };
+      save.disabled = true;
+      status.empty();
+      let updated;
+      try {
+        updated = await this.plugin.google.updateEventDetails(event, details);
+      } catch (error) {
+        status.setText(error.message || "Could not save the Google event.");
+        save.disabled = false;
+        return;
+      }
+      this.plugin.updateGoogleInspectors(event, { ...event, ...details, etag: updated.etag });
+      dialog.close();
+      this.plugin.reloadGoogle();
+    });
+    dialog.showModal();
+    title.focus();
+  }
+
+  confirmDeleteGoogleEvent(event) {
+    if (!this.plugin.canEditGoogleEvent(event)) return;
+    const dialog = this.openDialog(event.series ? "Delete this Google occurrence?" : "Delete Google event?");
+    dialog.createEl("p", { text: event.title });
+    dialog.createEl("p", { cls: "eventzoid-muted", text: "Linked notes stay in your vault." });
+    const status = dialog.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
+    const actions = dialog.createDiv("eventzoid-dialog-actions");
+    const cancel = actions.createEl("button", { text: "Cancel", attr: { type: "button" } });
+    cancel.addEventListener("click", () => dialog.close());
+    const button = actions.createEl("button", { text: "Delete", cls: "mod-warning", attr: { type: "button" } });
+    button.addEventListener("click", async () => {
+      if (button.disabled) return;
+      button.disabled = true;
+      status.empty();
+      try {
+        await this.plugin.google.deleteEvent(event);
+      } catch (error) {
+        status.setText(error.message || "Could not delete the Google event.");
+        button.disabled = false;
+        return;
+      }
+      this.plugin.updateGoogleInspectors(event, null);
+      dialog.close();
+      this.plugin.reloadGoogle();
+    });
+    dialog.showModal();
+    cancel.focus();
+  }
+
+  editEvent(event = null, scope = "series", draft = null, calendarId = null, options = {}) {
+    const { unscheduled = false, dialog: creator, panel } = options;
+    if (!event && !this.plugin.taskStore.calendars.length) {
+      this.createTaskCalendar((id) => {
+        if (creator && !creator.open) return;
+        panel?.empty();
+        const title = this.editEvent(null, scope, draft, id, options);
+        if (panel && !panel.hidden) title?.focus();
+      }, creator ? { dialog: creator, panel } : null);
+      return;
+    }
+    const editingOccurrence = scope === "occurrence";
+    const original = event && !editingOccurrence
+      ? this.plugin.taskStore?.entries?.get(event.shadowId)?.editableRecord ?? this.plugin.getShadow(event.shadowId)
+      : event;
+    if (event && !original) {
+      new Notice("This shadow event no longer exists.");
+      return;
+    }
+    const isTask = !event || Boolean(event.taskCalendarId);
+    const dialog = creator ?? this.openDialog(event ? (editingOccurrence ? "Edit this occurrence" :
+      event.series ? "Edit whole series" : isTask ? "Edit task event" : "Edit shadow event") : "New task event", event);
+    const form = (panel ?? dialog).createEl("form", { cls: "eventzoid-event-form" });
+    const calendarChoice = isTask && !editingOccurrence
+      ? this.taskCalendarPicker(form, calendarId ?? event?.taskCalendarId) : null;
+    const { title, startDate, readFields, scheduleToggle } = this.eventFields(form, original ?? draft, {
+      allowUnscheduled: isTask && !editingOccurrence, scheduled: event ? !event.taskUnscheduled : !unscheduled,
+    });
+    const repeatGroup = !editingOccurrence && form.createDiv("eventzoid-event-repeat-fields");
+    const repeats = repeatGroup ? this.repeatFields(repeatGroup, original, startDate) : null;
+    if (scheduleToggle && repeatGroup) {
+      const update = () => { repeatGroup.hidden = !scheduleToggle.checked; };
+      scheduleToggle.addEventListener("change", update);
+      update();
+    }
+    const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
+    const actions = event?.taskUnscheduled ? form.createDiv("eventzoid-dialog-actions") : form;
+    const save = actions.createEl("button", { text: creator ? "Create task event" : "Save", cls: "mod-cta", attr: { type: "submit" } });
+    if (event?.taskUnscheduled) {
+      actions.createEl("button", { text: "Delete task", cls: "mod-warning", attr: { type: "button" } })
+        .addEventListener("click", () => this.chooseScope(event, "delete"));
+    }
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fields = readFields();
+      if (!fields) {
+        status.setText("Enter a title and a valid time range.");
+        return;
+      }
+      const repeat = readRepeat(fields.start ? repeats?.() : null, fields);
+      if (!repeat) {
+        status.setText("Choose at least one weekday and a repeat end date on or after the start.");
+        return;
+      }
+      save.disabled = true;
+      try {
+        await this.plugin.saveShadow(event, scope, fields, repeat, false, calendarChoice?.value);
+        dialog.close();
+        // Editing the series from a future occurrence keeps the viewed week in place.
+        if (this.owner instanceof EventZoidView && Number.isFinite(fields.startMs) && (!event || editingOccurrence || !event.series)) {
+          await this.owner.go(new Date(fields.startMs));
+        }
+      } catch (error) {
+        status.setText(error.message || "Could not save the event.");
+        save.disabled = false;
+      }
+    });
+    if (!creator) {
+      dialog.showModal();
+      title.focus();
+    }
+    return title;
+  }
+
+  eventFields(form, original, { allowUnscheduled = false, scheduled = true } = {}) {
+    const title = inputField(form, "Title", "text", original?.title ?? "");
+    title.required = true;
+    let scheduleToggle;
+    if (allowUnscheduled) {
+      const label = form.createEl("label", { cls: "eventzoid-checkbox" });
+      scheduleToggle = label.createEl("input", { attr: { type: "checkbox" } });
+      scheduleToggle.checked = scheduled;
+      label.createSpan({ text: "Schedule task" });
+    }
+    const allDayLabel = form.createEl("label", { cls: "eventzoid-checkbox" });
+    const allDay = allDayLabel.createEl("input", { attr: { type: "checkbox" } });
+    allDay.checked = original?.allDay ?? false;
+    allDayLabel.createSpan({ text: "All-day" });
+    const today = new Date();
+    const week = this.owner.week;
+    const day = week ? (sameDay(week, mondayOf(today)) ? today : week) : civilDate(this.owner.key) ?? today;
+    const [existingStart, existingStartTime] = (original?.start || "").split("T");
+    const [existingEnd, existingEndTime] = (original?.end || "").split("T");
+    const initialDate = existingStart || dateKey(day);
+    const initialTime = existingStartTime || this.plugin.schedule.start;
+    const defaultEndFor = (date, time) => {
+      const start = civilDate(date);
+      const minute = minutesOfDay(time);
+      if (!start || !Number.isFinite(minute)) return null;
+      const end = startOfDay(start);
+      end.setMinutes(minute + this.plugin.schedule.defaultEventDuration);
+      return end;
+    };
+    const defaultEnd = defaultEndFor(initialDate, initialTime) ?? startOfDay(day);
+    const dates = form.createDiv("eventzoid-form-dates");
+    const startDate = createPickerField(dates, { label: "Start date", type: "date", value: initialDate });
+    const startTime = createPickerField(dates, { label: "Start time", type: "time", value: initialTime });
+    const endDate = createPickerField(dates, { label: "End date", type: "date", value: existingEnd || dateKey(defaultEnd) });
+    const endTime = createPickerField(dates, {
+      label: "End time", type: "time", value: existingEndTime || clock(defaultEnd.getTime()),
+      durationFor: (time) => (dateAndTime(endDate.value + "T" + time) - dateAndTime(startDate.value + "T" + startTime.value)) / 60000,
+    });
+    for (const field of [startDate, startTime, endDate, endTime]) field.required = true;
+    const toggleTimes = () => {
+      const isScheduled = !scheduleToggle || scheduleToggle.checked;
+      allDayLabel.hidden = dates.hidden = !isScheduled;
+      startDate.disabled = endDate.disabled = !isScheduled;
+      for (const field of [startTime, endTime]) {
+        field.hidden = field.disabled = !isScheduled || allDay.checked;
+      }
+    };
+    allDay.addEventListener("change", toggleTimes);
+    scheduleToggle?.addEventListener("change", toggleTimes);
+    startDate.addEventListener("change", () => {
+      if (endDate.value < startDate.value) endDate.value = startDate.value;
+    });
+    startTime.addEventListener("change", () => {
+      const end = defaultEndFor(startDate.value, startTime.value);
+      if (!end) return;
+      endDate.value = dateKey(end);
+      endTime.value = clock(end.getTime());
+    });
+    toggleTimes();
+    const location = inputField(form, "Location", "text", original?.location || "");
+    const descriptionField = form.createEl("label");
+    descriptionField.createSpan({ text: "Description" });
+    const description = descriptionField.createEl("textarea", { attr: { rows: "2" } });
+    description.value = original?.description || "";
+    return {
+      title, startDate, scheduleToggle,
+      readFields: () => {
+        const content = { title: title.value.trim(), location: location.value.trim(), description: description.value.trim() };
+        if (!content.title) return null;
+        if (scheduleToggle && !scheduleToggle.checked) return { ...content, start: null, end: null, allDay: false };
+        return readShadowFields({
+          ...content, allDay: allDay.checked,
+          start: startDate.value + (allDay.checked ? "" : "T" + startTime.value),
+          end: endDate.value + (allDay.checked ? "" : "T" + endTime.value),
+        });
+      },
+    };
+  }
+
+  repeatFields(form, original, startDate, forGoogle = false) {
+    const label = form.createEl("label");
+    label.createSpan({ text: "Repeat" });
+    const select = label.createEl("select");
+    const options = [["none", "Never"], ["daily", "Daily"], ["weekly", "Weekly"]];
+    if (forGoogle) options.push(["monthly", "Monthly"], ["yearly", "Yearly"]);
+    for (const [value, text] of options) {
+      select.createEl("option", { text, attr: { value } });
+    }
+    select.value = original?.repeat?.type ?? "none";
+    const group = form.createEl("fieldset", { cls: "eventzoid-weekdays" });
+    group.createEl("legend", { text: "Repeat on" });
+    let weekdaysChanged = false;
+    const weekdays = DAYS.map((name, i) => {
+      const weekday = (i + 1) % 7;
+      const label = group.createEl("label");
+      const input = label.createEl("input", { attr: { type: "checkbox" } });
+      const startingDay = civilDate(startDate.value)?.getDay();
+      input.checked = original?.repeat?.weekdays?.length
+        ? original.repeat.weekdays.includes(weekday) : startingDay === weekday;
+      input.addEventListener("change", () => { weekdaysChanged = true; });
+      label.createSpan({ text: name.slice(0, 3) });
+      return { input, weekday };
+    });
+    if (!original) startDate.addEventListener("change", () => {
+      if (weekdaysChanged) return;
+      const weekday = civilDate(startDate.value)?.getDay();
+      for (const entry of weekdays) entry.input.checked = entry.weekday === weekday;
+    });
+    const until = createPickerField(form, { label: "Repeat until (optional)", type: "date", value: original?.repeat?.until });
+    const toggleRepeat = () => {
+      group.hidden = select.value !== "weekly";
+      until.hidden = until.disabled = select.value === "none";
+    };
+    select.addEventListener("change", toggleRepeat);
+    toggleRepeat();
+    return () => ({
+      type: select.value,
+      weekdays: weekdays.filter(({ input }) => input.checked).map(({ weekday }) => weekday),
+      until: select.value === "none" ? "" : until.value,
+    });
+  }
+
+  taskCalendarPicker(parent, selected) {
+    const label = parent.createEl("label", { text: "Task calendar" });
+    const select = dropdown(label);
+    for (const { id, name } of this.plugin.taskStore.calendars) {
+      select.createEl("option", { text: name, attr: { value: id } });
+    }
+    if (selected) select.value = selected;
+    return select;
+  }
+
+  taskColorPicker(parent, label, initial) {
+    const select = dropdown(parent);
+    select.setAttribute("aria-label", label);
+    for (const [name, value] of taskCalendars.TASK_COLORS) {
+      select.createEl("option", { text: name, attr: { value } });
+    }
+    select.value = initial;
+    return select;
+  }
+
+  createTaskCalendar(onCreate, creator = null) {
+    const dialog = creator?.dialog ?? this.openDialog("New task calendar");
+    const panel = creator?.panel ?? dialog;
+    if (creator) panel.createEl("p", { text: "Create a task calendar to store your task events." });
+    const form = panel.createEl("form", { cls: "eventzoid-event-form" });
+    const name = inputField(form, "Name", "text", "");
+    name.required = true;
+    const used = new Set(this.plugin.taskStore.calendars.map(({ color }) => color.toUpperCase()));
+    const options = taskCalendars.TASK_COLORS;
+    const colorRow = form.createEl("label", { cls: "eventzoid-task-calendar-row", text: "Color" });
+    const dot = colorRow.createSpan({ cls: "eventzoid-source-dot", attr: { "aria-hidden": "true" } });
+    const color = this.taskColorPicker(colorRow, "Calendar color", (options.find(([, value]) => !used.has(value)) ?? options[0])[1]);
+    const preview = () => dot.style.setProperty("--eventzoid-event-color", color.value);
+    color.addEventListener("change", preview);
+    preview();
+    const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
+    const save = form.createEl("button", { text: "Create calendar", cls: "mod-cta", attr: { type: "submit" } });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (save.disabled) return;
+      save.disabled = true;
+      try {
+        const id = await this.plugin.taskStore.create(name.value, color.value);
+        await this.plugin.refreshTaskCalendars();
+        if (!creator) dialog.close();
+        onCreate(id);
+      } catch (error) {
+        status.setText(error.message || "Could not create the task calendar.");
+        save.disabled = false;
+      }
+    });
+    if (!creator) {
+      dialog.showModal();
+      name.focus();
+    }
+  }
+
+}
+
+class EventInspector {
+  constructor(owner) {
+    this.owner = owner;
+    this.plugin = owner.plugin;
+    this.app = owner.app;
     this.creating = false;
+    this.contextRevision = 0;
+    this.panel = owner.contentEl.createEl("aside", {
+      cls: "eventzoid-event-inspector",
+      attr: { id: "eventzoid-inspector-" + randomUUID(), "aria-label": "Event details and notes" },
+    });
+    this.panel.hidden = true;
+    this.addResizeHandle();
+    const toolbar = this.panel.createDiv("eventzoid-inspector-toolbar");
+    toolbar.createSpan({ text: "Event details" });
+    this.closeButton = toolbar.createEl("button", {
+      cls: "eventzoid-icon-button", attr: { type: "button", "aria-label": "Close event panel", title: "Close event panel" },
+    });
+    setIcon(this.closeButton, "x");
+    this.closeButton.addEventListener("click", () => this.hide());
+    this.context = this.panel.createDiv("eventzoid-sidebar");
+    this.panel.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.hide();
+    });
   }
 
-  getViewType() { return NOTES_VIEW_TYPE; }
-  getDisplayText() { return "EventZoid notes"; }
-  getIcon() { return "notebook-pen"; }
-
-  async onOpen() {
-    this.contentEl.empty();
-    this.contentEl.addClass("eventzoid-sidebar");
-    this.context = this.contentEl.createDiv("eventzoid-sidebar-context");
-    this.renderContext();
+  addResizeHandle() {
+    const handle = this.panel.createDiv({
+      cls: "eventzoid-inspector-resize",
+      attr: {
+        role: "separator", tabindex: "0", "aria-orientation": "vertical",
+        "aria-label": "Resize event details sidebar", "aria-controls": this.panel.id,
+      },
+    });
+    const minPixels = 200, maxPixels = 720;
+    const minPercent = 42, maxPercent = 70;
+    const currentWidth = () => this.panel.getBoundingClientRect().width;
+    const direction = () => this.panel.ownerDocument.defaultView.getComputedStyle(this.panel).direction === "rtl" ? 1 : -1;
+    const bounds = () => {
+      const { clientWidth } = this.owner.contentEl;
+      return {
+        min: Math.min(minPixels, clientWidth * minPercent / 100),
+        max: Math.min(maxPixels, clientWidth * maxPercent / 100),
+      };
+    };
+    const updateValue = () => {
+      const { min, max } = bounds();
+      handle.setAttribute("aria-valuemin", String(Math.round(min)));
+      handle.setAttribute("aria-valuemax", String(Math.round(max)));
+      handle.setAttribute("aria-valuenow", String(Math.round(currentWidth())));
+    };
+    const resize = (width) => {
+      const { min, max } = bounds();
+      const next = Math.max(min, Math.min(max, width));
+      this.panel.style.setProperty("--eventzoid-inspector-width",
+        `clamp(min(${minPixels}px, ${minPercent}%), ${next}px, min(${maxPixels}px, ${maxPercent}%))`);
+      updateValue();
+    };
+    let drag;
+    handle.addEventListener("focus", updateValue);
+    handle.addEventListener("pointerdown", (event) => {
+      if (!event.isPrimary || event.button !== 0 || drag) return;
+      event.preventDefault();
+      handle.focus({ preventScroll: true });
+      drag = { id: event.pointerId, x: event.clientX, width: currentWidth(), direction: direction() };
+      handle.setPointerCapture(event.pointerId);
+    });
+    handle.addEventListener("pointermove", (event) => {
+      if (drag?.id === event.pointerId) resize(drag.width + (event.clientX - drag.x) * drag.direction);
+    });
+    handle.addEventListener("lostpointercapture", () => { drag = null; });
+    handle.addEventListener("keydown", (event) => {
+      const { min, max } = bounds();
+      const step = (event.shiftKey ? 40 : 10) * direction();
+      let width;
+      switch (event.key) {
+        case "ArrowLeft": width = currentWidth() - step; break;
+        case "ArrowRight": width = currentWidth() + step; break;
+        case "Home": width = min; break;
+        case "End": width = max; break;
+        default: return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      resize(width);
+    });
   }
 
-  setContext(event, day, calendarLeaf) {
+  setContext(event, day, trigger) {
+    this.contextRevision++;
+    this.subtasks = null;
     this.event = event;
     this.day = day;
-    this.calendarLeaf = calendarLeaf;
+    this.trigger = trigger;
+    this.panel.hidden = false;
     this.renderContext();
+    this.closeButton.focus();
   }
 
-  async calendarView() {
-    if (this.calendarLeaf.view instanceof EventZoidView && this.calendarLeaf.view.contentEl.isConnected) {
-      return this.calendarLeaf.view;
+  hide(restoreFocus = true) {
+    this.contextRevision++;
+    this.panel.hidden = true;
+    this.event = null;
+    this.trashDialog?.close();
+    if (restoreFocus) {
+      const target = this.trigger?.isConnected ? this.trigger : this.owner.scroller;
+      target?.focus({ preventScroll: true });
     }
-    return (await this.plugin.openWeek()).view;
+    this.trigger = null;
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.hide(false);
+    this.panel.remove();
+  }
+
+  refreshGoogleEvent(groups) {
+    const current = this.event;
+    if (current?.source !== "google") return;
+    const group = groups.find(({ source }) => source.id === current.calendarId);
+    const event = group?.events.find(({ eventId }) => eventId === current.eventId);
+    if (!event || event.etag === current.etag) return;
+    this.event = event;
+    this.renderContext();
   }
 
   renderContext() {
-    if (!this.context) return;
+    if (this.panel.hidden || this.disposed) return;
     this.context.empty();
     if (this.event?.source === "shadow") {
       const { shadowId, occurrence } = this.event;
+      if (this.plugin.isTaskHidden(shadowId)) { this.hide(false); return; }
       const current = this.plugin.getShadow(shadowId);
       const day = civilDate(this.day);
-      this.event = current && visibleShadows([current], day, addDays(day, 1)).find((candidate) =>
-        !candidate.series || candidate.occurrence === occurrence);
+      this.event = current && visibleShadows([current], day, addDays(day, 1))
+        .map((candidate) => this.plugin.decorateLocalEvent(candidate))
+        .find((candidate) => !candidate.series || candidate.occurrence === occurrence);
     }
     const event = this.event;
     if (!event) {
-      this.context.createEl("p", { cls: "eventzoid-muted", text: "Open an event to see its notes." });
+      this.context.createEl("p", { cls: "eventzoid-muted", text: "This event is no longer available." });
       return;
     }
     const header = this.context.createDiv("eventzoid-sidebar-event");
     if (event.color) header.style.setProperty("--eventzoid-event-color", event.color);
-    header.toggleClass("is-shadow", event.source === "shadow");
+    header.toggleClass("is-shadow", event.source === "shadow" && !event.taskCalendarId);
+    header.toggleClass("is-task-event", Boolean(event.taskCalendarId));
     header.createEl("h3", { text: event.title });
     renderEventDetails(header, event);
-    if (event.source === "shadow") {
-      const actions = header.createDiv("eventzoid-sidebar-event-actions");
-      for (const [action, label] of [["edit", "Edit shadow event"], ["delete", "Delete shadow event"]]) {
-        actions.createEl("button", { text: label, attr: { type: "button" } }).addEventListener("click", async () => {
-          try {
-            const view = await this.calendarView();
-            view.chooseScope(event, action);
-          } catch {
-            new Notice("Could not open the shadow event controls.");
-          }
+    this.renderEventActions(header, event);
+    if (event.seriesNoteKey) {
+      this.renderNoteSection("This time", event.noteKey, "This occurrence");
+      this.renderNoteSection("Series", event.seriesNoteKey, "Series");
+    } else {
+      this.renderNoteSection("Event notes", event.noteKey, "Event");
+    }
+    if (event.taskCalendarId) this.renderSubtasks(event);
+  }
+
+  renderSubtasks(event) {
+    const children = this.plugin.includeDaySubtasks([event], civilDate(this.day)).slice(1);
+    if (!children.length) return;
+    const section = this.context.createEl("section", { cls: "eventzoid-subtasks", attr: { "aria-label": "Subtasks" } });
+    section.createDiv("eventzoid-note-toolbar").createEl("h4", { text: "Subtasks" });
+    if (!this.subtasks) {
+      const list = section.createDiv("eventzoid-day-task-list");
+      this.subtasks = new taskList.TaskList(this.owner, list, () => this.renderContext(), section,
+        { deferComposer: true, inspector: true });
+    } else {
+      section.append(this.subtasks.element);
+    }
+    this.subtasks.render(children, this.day);
+  }
+
+  renderEventActions(card, event) {
+    const actions = [];
+    if (typeof event.meeting === "string" && /^https:\/\//i.test(event.meeting)) {
+      actions.push({
+        icon: "video", label: "Join meeting",
+        run: () => openBrowser(event.meeting).catch(() => new Notice("Could not open the meeting link.")),
+      });
+    }
+    if (this.plugin.canReschedule(event)) {
+      actions.push({
+        icon: "calendar-clock", label: "Reschedule",
+        run: (click) => this.plugin.openRescheduleDialog(this.panel, event, event, { initiator: click.currentTarget }),
+      });
+    }
+    if (event.taskCalendarId) {
+      actions.push({
+        icon: "file-text", label: "Open task",
+        run: () => this.plugin.openTaskSource(event.shadowId).catch(() => new Notice("Could not open the task note.")),
+      });
+    }
+    if (event.source === "google") {
+      if (event.googleLink) {
+        actions.push({
+          icon: "external-link", label: "Open in Google Calendar",
+          run: () => openBrowser(event.googleLink).catch(() => new Notice("Could not open the Google Calendar event.")),
+        });
+      }
+      if (this.plugin.canEditGoogleEvent(event)) {
+        actions.push({
+          icon: "pencil", label: "Edit Google event",
+          run: () => this.plugin.eventEditorFor(this.owner).editGoogleDetails(event),
+        }, {
+          icon: "trash-2", label: "Delete Google event", destructive: true,
+          run: () => this.plugin.eventEditorFor(this.owner).confirmDeleteGoogleEvent(event),
         });
       }
     }
-    if (event.seriesNoteKey) {
-      this.renderNoteSection("This occurrence", "New occurrence note", event.noteKey, "This occurrence");
-      this.renderNoteSection("Series notes", "New series note", event.seriesNoteKey, "Series");
-    } else {
-      this.renderNoteSection("Event notes", "New note", event.noteKey, "Event");
+    if (event.source === "shadow") {
+      const label = event.taskCalendarId ? "task event" : "shadow event";
+      actions.push({
+        icon: "pencil", label: "Edit " + label,
+        run: () => this.plugin.eventEditorFor(this.owner).chooseScope(event, "edit"),
+      }, {
+        icon: "trash-2", label: "Delete " + label, destructive: true,
+        run: () => this.plugin.eventEditorFor(this.owner).chooseScope(event, "delete"),
+      });
+    }
+    if (!actions.length) return;
+    const toolbar = card.createDiv({
+      cls: "eventzoid-sidebar-event-actions", attr: { role: "group", "aria-label": "Event actions" },
+    });
+    for (const { icon, label, destructive, run } of actions) {
+      const button = toolbar.createEl("button", {
+        cls: "eventzoid-sidebar-event-action" + (destructive ? " is-destructive" : ""),
+        attr: { type: "button", "aria-label": label, title: label },
+      });
+      setIcon(button.createSpan({ attr: { "aria-hidden": "true" } }), icon);
+      button.addEventListener("click", run);
     }
   }
 
-  renderNoteSection(title, buttonLabel, eventKey, type) {
+  renderNoteSection(title, eventKey, type) {
+    const recurring = type !== "Event";
     const section = this.context.createEl("section", { attr: { "aria-label": title } });
     const toolbar = section.createDiv("eventzoid-note-toolbar");
     toolbar.createEl("h4", { text: title });
-    const add = toolbar.createEl("button", { text: buttonLabel, cls: "mod-cta", attr: { type: "button" } });
+    const add = toolbar.createEl("button", {
+      cls: this.event.taskCalendarId ? "eventzoid-cta is-muted" : "mod-cta",
+      attr: { type: "button", "aria-label": "New note · " + title },
+    });
+    if (this.event.taskCalendarId) {
+      setIcon(add.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
+      add.createSpan({ text: recurring ? "Note" : "New note" });
+    } else {
+      add.setText(recurring ? "+ Note" : "New note");
+    }
     add.disabled = this.creating;
     add.addEventListener("click", async () => {
       if (this.creating) return;
       this.creating = true;
-      const { day, calendarLeaf, event } = this;
+      const { day, event, contextRevision } = this;
       this.renderContext();
       try {
         const file = await this.plugin.createDatedNote(day, eventKey, type);
-        if (day === this.day && calendarLeaf === this.calendarLeaf && event?.noteKey === this.event?.noteKey) {
-          await this.openNote(file, calendarLeaf, true);
+        if (day === this.day && contextRevision === this.contextRevision && event?.noteKey === this.event?.noteKey) {
+          await this.openNote(file, true);
         }
       } catch {
         new Notice("Could not create the note.");
@@ -1380,7 +1991,7 @@ class DateNotesView extends ItemView {
       const button = row.createEl("button", { cls: "eventzoid-sidebar-note-open", attr: { type: "button", title: note.basename } });
       setIcon(button.createSpan({ attr: { "aria-hidden": "true" } }), "file-text");
       button.createSpan({ cls: "eventzoid-sidebar-note-name", text: note.basename });
-      button.addEventListener("click", () => this.openNote(note, this.calendarLeaf));
+      button.addEventListener("click", () => this.openNote(note));
       const label = "Move " + note.basename + " to Trash";
       const remove = row.createEl("button", {
         cls: "eventzoid-sidebar-note-delete", attr: { type: "button", "aria-label": label, title: label },
@@ -1393,8 +2004,10 @@ class DateNotesView extends ItemView {
 
   async confirmNoteTrash(note) {
     const path = note.path;
-    const view = await this.calendarView();
-    const modal = view.openDialog("Move note to Trash?");
+    this.trashDialog?.close();
+    const modal = createDialog(this.panel, "Move note to Trash?");
+    this.trashDialog = modal;
+    modal.addEventListener("close", () => { if (this.trashDialog === modal) this.trashDialog = null; });
     modal.createEl("p", { text: path });
     const actions = modal.createDiv("eventzoid-dialog-actions");
     const cancel = actions.createEl("button", { text: "Cancel", attr: { type: "button" } });
@@ -1420,9 +2033,11 @@ class DateNotesView extends ItemView {
     cancel.focus();
   }
 
-  async openNote(file, calendarLeaf, isNew = false) {
+  async openNote(file, isNew = false) {
+    if (this.disposed || this.panel.hidden) return;
+    this.contextRevision++;
     try {
-      await this.plugin.openNoteBeside(file, calendarLeaf, isNew);
+      await this.plugin.openNoteBeside(file, this.owner.leaf, isNew, { newTab: true });
     } catch {
       new Notice("Could not open the note in Obsidian’s editor.");
     }
@@ -1433,8 +2048,13 @@ module.exports = class EventZoidPlugin extends Plugin {
   async onload() {
     const data = (await this.loadData()) ?? {};
     this.schedule = readSchedule(data.schedule);
-    this.showRoutines = data.showRoutines !== false;
+    const placement = data.showRoutines === false ? "hidden" : data.weekHabitPlacement;
+    this.weekHabitPlacement = WEEK_HABIT_PLACEMENTS.some(([mode]) => mode === placement) ? placement : "header";
+    this.dimPastWeekEvents = data.dimPastWeekEvents !== false;
+    this.showPrivateTaskCalendars = false;
     this.shadows = Array.isArray(data.shadows) ? data.shadows : [];
+    this.taskVisibility = Object.fromEntries(Object.entries(data.taskVisibility ?? {})
+      .filter(([, visible]) => typeof visible === "boolean"));
     this.googleVisibility = Object.fromEntries(Object.entries(data.googleVisibility ?? {})
       .filter(([, visible]) => typeof visible === "boolean"));
     this.weatherLocation = readWeatherLocation(data.weatherLocation);
@@ -1444,95 +2064,114 @@ module.exports = class EventZoidPlugin extends Plugin {
       .filter(([, settings]) => settings && typeof settings === "object"));
     this.llama = new LlamaClient();
     this.stateWrites = Promise.resolve();
+    this.savedWorkspaces = workspaces.readWorkspaces(data.savedWorkspaces);
     this.notes = new Map();
     this.noteEditors = new WeakMap();
     this.google = new GoogleCalendar(this.app.secretStorage);
     this.habits = new RoutineStore(this.app.vault, (path) => this.ensureNoteFolder(path));
+    this.taskStore = new taskCalendars.TaskCalendarStore(this.app.vault, (path) => this.ensureNoteFolder(path), calendar,
+      () => this.app.plugins?.plugins?.["obsidian-tasks-plugin"]?.loadData?.());
 
     this.registerView(VIEW_TYPE, (leaf) => new EventZoidView(leaf, this));
-    this.registerView(NOTES_VIEW_TYPE, (leaf) => new DateNotesView(leaf, this));
     this.registerView(SCRATCH_VIEW_TYPE, (leaf) => new ScratchView(leaf, this));
     this.registerView(DAY_VIEW_TYPE, (leaf) => new DayView(leaf, this));
+    this.registerView(INBOX_VIEW_TYPE, (leaf) => new InboxView(leaf, this));
+    codexSessionsPrototype.registerCodexSessions(this);
     this.addCommand({ id: "open", name: "Open week view", callback: () => this.openWeek() });
-    this.addCommand({ id: "scratch", name: "Open Scratch", callback: () => this.openMode(SCRATCH_VIEW_TYPE) });
-    this.addCommand({ id: "scratch-new", name: "New scratch note", callback: () => this.openNewScratchNote() });
+    this.addCommand({ id: "scratch", name: "Open Memo", callback: () => this.openMode(SCRATCH_VIEW_TYPE) });
+    this.addCommand({ id: "scratch-new", name: "New memo", callback: () => this.openNewScratchNote() });
     this.addCommand({ id: "day", name: "Open Day", callback: () => this.openDay() });
+    this.addCommand({
+      id: "inbox", name: "Open Inbox and focus quick add",
+      hotkeys: [{ modifiers: ["Mod", "Shift"], key: "N" }],
+      callback: () => this.openInbox({ focusTask: true }),
+    });
+    this.addCommand({ id: "task-new", name: "New task event", callback: async () => {
+      const leaf = await this.openWeek();
+      if (leaf.view instanceof EventZoidView) this.eventEditorFor(leaf.view).editEvent();
+    } });
     this.addCommand({ id: "google-new", name: "New Google event", callback: async () => {
       const leaf = await this.openWeek();
-      if (leaf.view instanceof EventZoidView) await leaf.view.openGoogleEvent();
+      if (leaf.view instanceof EventZoidView) leaf.view.openAddEvent("google");
     } });
     this.addCommand({ id: "google", name: "Google Calendar sign-in", callback: async () => {
       const leaf = await this.openWeek();
       if (leaf.view instanceof EventZoidView) leaf.view.openAccount();
     } });
     this.addRibbonIcon("calendar-days", "Open EventZoid", () => this.openWeek());
-
-    this.registerEvent(this.app.workspace.on("active-leaf-change", (leaf) => {
-      const { workspace } = this.app;
-      const type = leaf?.view.getViewType();
-      if ([SCRATCH_VIEW_TYPE, DAY_VIEW_TYPE].includes(type) && !workspace.rightSplit.collapsed) {
-        const datedNotes = workspace.getLeavesOfType(NOTES_VIEW_TYPE)
-          .find((item) => item.view.containerEl.getBoundingClientRect().width > 0);
-        if (datedNotes) {
-          this.restoreDatedNotes = true;
-          workspace.rightSplit.collapse();
-        }
-      } else if (type === VIEW_TYPE && this.restoreDatedNotes) {
-        this.restoreDatedNotes = false;
-        workspace.rightSplit.expand();
-      }
-    }));
+    this.addRibbonIcon("notebook-pen", "Open EventZoid Memo", () => this.openMode(SCRATCH_VIEW_TYPE));
+    this.addRibbonIcon("calendar-1", "Open EventZoid Day", () => this.openDay());
+    this.addRibbonIcon("inbox", "Open EventZoid Inbox", () => this.openInbox());
+    this.workspaceManager = workspaces.registerWorkspaces(this);
 
     this.app.workspace.onLayoutReady(() => {
+      this.app.workspace.detachLeavesOfType(LEGACY_NOTES_VIEW_TYPE);
       for (const file of this.app.vault.getMarkdownFiles()) this.indexNote(file);
-      this.redraw(true);
+      this.redraw();
     });
-    this.registerEvent(this.app.metadataCache.on("changed", (file) => {
-      if (this.indexNote(file)) this.redraw(true);
+    this.registerEvent(this.app.metadataCache.on("changed", (file, _data, cache) => {
+      if (this.indexNote(file, cache)) this.redraw();
     }));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
       if (!(file instanceof TFile)) return;
       const previous = this.notes.get(oldPath);
       this.notes.delete(oldPath);
-      if (previous) this.notes.set(file.path, { ...previous, file });
-      if (this.indexNote(file) || previous) this.redraw(true);
+      const isMarkdown = file.extension.toLowerCase() === "md";
+      // A rename keeps the frontmatter, and Obsidian may not have a cache entry at the new path yet.
+      if (previous && isMarkdown) this.notes.set(file.path, { ...previous, file });
+      if (previous || (isMarkdown && this.indexNote(file))) this.redraw();
     }));
     this.registerEvent(this.app.vault.on("delete", (file) => {
-      if (this.notes.delete(file.path)) this.redraw(true);
+      if (this.notes.delete(file.path)) this.redraw();
     }));
+    const refreshTasks = (file, oldPath) => {
+      if (taskCalendars.isTaskCalendarPath(file.path) || taskCalendars.isTaskCalendarPath(oldPath)
+        || file.path === taskCalendars.TASK_FOLDER || oldPath === taskCalendars.TASK_FOLDER) {
+        this.refreshTaskCalendars().catch((error) => console.error("EventZoid could not read task calendars", error));
+      }
+    };
+    for (const event of ["create", "modify", "rename", "delete"]) this.registerEvent(this.app.vault.on(event, refreshTasks));
+    await this.refreshTaskCalendars().catch((error) => console.error("EventZoid could not read task calendars", error));
   }
 
   onunload() {
+    this.rescheduleDialog?.close();
+    this.rescheduleDialog = null;
+    this.reschedulePreview = null;
+    this.workspaceManager?.dispose();
     this.google?.dispose();
   }
 
-  renderModes(parent, origin) {
-    const modes = parent.createDiv({ cls: "eventzoid-mode-switch", attr: { role: "group", "aria-label": "EventZoid mode" } });
-    for (const [type, name] of [[VIEW_TYPE, "Week"], [DAY_VIEW_TYPE, "Day"], [SCRATCH_VIEW_TYPE, "Scratch"]]) {
-      const button = modes.createEl("button", { text: name, attr: { type: "button" } });
-      if (type === origin.view.getViewType()) {
-        button.setAttribute("aria-current", "true");
-      } else {
-        button.addEventListener("click", () => {
-          this.openMode(type, origin).catch(() => new Notice("Could not open " + name + "."));
-        });
-      }
-    }
-  }
+  eventEditorFor(view) { return view.eventEditor ??= new EventEditor(view); }
 
   openWeek() { return this.openMode(VIEW_TYPE); }
 
   openDay(day, origin) { return this.openMode(DAY_VIEW_TYPE, origin, day); }
 
-  async openNewScratchNote() {
+  async openInbox({ focusTask = false } = {}) {
+    const workspace = this.app.workspace;
+    const leaf = workspace.getLeavesOfType(INBOX_VIEW_TYPE)[0] ?? workspace.getRightLeaf(false);
+    if (!leaf) return;
+    if (leaf.getViewState().type !== INBOX_VIEW_TYPE) await leaf.setViewState({ type: INBOX_VIEW_TYPE, active: true });
+    await workspace.revealLeaf(leaf);
+    if (focusTask) {
+      await leaf.loadIfDeferred();
+      if (leaf.view instanceof InboxView) {
+        workspace.setActiveLeaf(leaf, { focus: false });
+        leaf.view.focusTaskInput();
+      }
+    }
+  }
+
+  async openNewScratchNote(origin) {
     if (this.openingScratchNote) return;
     this.openingScratchNote = true;
     try {
-      const leaf = await this.openMode(SCRATCH_VIEW_TYPE);
-      if (!(leaf.view instanceof ScratchView)) throw new Error("Scratch view is unavailable.");
+      const leaf = await this.openMode(SCRATCH_VIEW_TYPE, origin);
+      if (!(leaf.view instanceof ScratchView)) throw new Error("Memo view is unavailable.");
       await leaf.view.createNote();
     } catch {
-      new Notice("Could not open a new scratch note.");
+      new Notice("Could not open a new memo.");
     } finally {
       this.openingScratchNote = false;
     }
@@ -1557,36 +2196,72 @@ module.exports = class EventZoidPlugin extends Plugin {
     return leaf;
   }
 
-  async showEventNotes(event, day, calendarLeaf) {
-    const { workspace } = this.app;
-    let [leaf] = workspace.getLeavesOfType(NOTES_VIEW_TYPE);
-    if (!leaf) {
-      leaf = workspace.getRightLeaf(false);
-      if (!leaf) throw new Error("Could not open the right sidebar.");
-      await leaf.setViewState({ type: NOTES_VIEW_TYPE, active: true });
-    }
-    await workspace.revealLeaf(leaf);
-    await leaf.loadIfDeferred();
-    if (leaf.view instanceof DateNotesView) {
-      leaf.view.setContext(event, day, calendarLeaf);
-    }
+  async showEventNotes(event, day, leaf, trigger) {
+    const view = leaf.view;
+    if (!(view instanceof EventZoidView || view instanceof DayView) || !view.contentEl.isConnected) return;
+    view.eventInspector ??= new EventInspector(view);
+    view.eventInspector.setContext(event, day, trigger);
   }
 
-  async openNoteBeside(file, origin, isNew) {
+  rightNotePane(origin) {
+    const { workspace } = this.app;
+    const originEl = origin.view.containerEl;
+    const from = originEl.getBoundingClientRect();
+    if (!from.width || !from.height) return null;
+
+    const root = origin.getRoot();
+    let nearest = null;
+    let nearestLeft = Infinity;
+    let bestOverlap = 0;
+    const consider = (leaf) => {
+      if (leaf.parent === origin.parent || leaf.getRoot() !== root) return;
+      const el = leaf.view.containerEl;
+      if (el.ownerDocument !== originEl.ownerDocument) return;
+      const bounds = el.getBoundingClientRect();
+      if (!bounds.width || bounds.left < from.right - 1) return;
+      const overlap = Math.min(from.bottom, bounds.bottom) - Math.max(from.top, bounds.top);
+      if (overlap <= 0 || bounds.left > nearestLeft || (bounds.left === nearestLeft && overlap <= bestOverlap)) return;
+      nearest = leaf;
+      nearestLeft = bounds.left;
+      bestOverlap = overlap;
+    };
+    if (root === workspace.rootSplit) workspace.iterateRootLeaves(consider);
+    else workspace.iterateAllLeaves(consider);
+    return nearest;
+  }
+
+  async openNoteBeside(file, origin, isNew, { newTab = false } = {}) {
     const { workspace } = this.app;
     const markdownLeaves = workspace.getLeavesOfType("markdown");
     const group = origin.parent;
-    const previous = this.noteEditors.get(group);
-    let leaf = previous?.leaf;
-    if (!markdownLeaves.includes(leaf) || leaf.view.file !== previous.file || (leaf.getViewState().pinned && previous.file !== file)) {
-      const companion = [VIEW_TYPE, DAY_VIEW_TYPE].some((type) => workspace.getLeavesOfType(type).includes(origin));
-      leaf = companion ? workspace.createLeafBySplit(origin, "vertical") : workspace.getLeaf("tab");
+    let leaf;
+    let alreadyOpen = false;
+    if (newTab) {
+      const right = this.rightNotePane(origin);
+      if (right) {
+        leaf = markdownLeaves.find((candidate) => candidate.parent === right.parent &&
+          (candidate.view.file?.path ?? candidate.getViewState().state?.file) === file.path);
+        alreadyOpen = Boolean(leaf);
+        if (!leaf) {
+          workspace.setActiveLeaf(right, { focus: false });
+          leaf = workspace.getLeaf("tab");
+        }
+      } else {
+        leaf = workspace.createLeafBySplit(origin, "vertical", false);
+      }
+    } else {
+      const previous = this.noteEditors.get(group);
+      leaf = previous?.leaf;
+      if (!markdownLeaves.includes(leaf) || leaf.view.file !== previous.file || (leaf.getViewState().pinned && previous.file !== file)) {
+        const companion = [VIEW_TYPE, DAY_VIEW_TYPE].some((type) => workspace.getLeavesOfType(type).includes(origin));
+        leaf = companion ? workspace.createLeafBySplit(origin, "vertical") : workspace.getLeaf("tab");
+      }
     }
-    await leaf.openFile(file, { active: true, state: { mode: "source" } });
-    this.noteEditors.set(group, { leaf, file });
+    if (!alreadyOpen) await leaf.openFile(file, { active: true, state: { mode: "source" } });
+    if (!newTab) this.noteEditors.set(group, { leaf, file });
     await workspace.revealLeaf(leaf);
     workspace.setActiveLeaf(leaf, { focus: true });
-    if (leaf.view instanceof MarkdownView) {
+    if (!alreadyOpen && leaf.view instanceof MarkdownView) {
       const { editor } = leaf.view;
       if (isNew) editor.setCursor(editor.lastLine(), 0);
       editor.focus();
@@ -1598,29 +2273,427 @@ module.exports = class EventZoidPlugin extends Plugin {
       .map((leaf) => leaf.view).filter((view) => view instanceof EventZoidView && view.heading);
   }
 
-  redraw(refreshDayLinks = false) {
-    for (const view of this.weekViews()) view.render();
-    for (const leaf of this.app.workspace.getLeavesOfType(NOTES_VIEW_TYPE)) {
-      if (leaf.view instanceof DateNotesView) leaf.view.renderContext();
-    }
-    if (refreshDayLinks) this.refreshDayLinks();
+  dayViews() {
+    return this.app.workspace.getLeavesOfType(DAY_VIEW_TYPE)
+      .map((leaf) => leaf.view).filter((view) => view instanceof DayView);
   }
 
-  refreshDayLinks() {
-    for (const leaf of this.app.workspace.getLeavesOfType(DAY_VIEW_TYPE)) {
-      if (leaf.view instanceof DayView) leaf.view.refreshEventKeys();
+  openDayDates() {
+    return new Set(this.dayViews().map(({ loadedDay }) => loadedDay).filter(Boolean));
+  }
+
+  refreshDayHighlights() {
+    const openDays = this.openDayDates();
+    for (const view of this.weekViews()) view.updateDayHighlights(openDays);
+  }
+
+  redraw() {
+    if (this.isTaskHidden(this.rescheduleTaskId)) {
+      this.reschedulePreview = null;
+      this.rescheduleDialog?.close();
+    }
+    if (this.isTaskHidden(this.eventDrag?.event.shadowId)) this.eventDrag = null;
+    for (const view of this.weekViews()) {
+      view.eventEditor?.closeHiddenTaskDialog();
+      view.render();
+      view.refreshSearchResults?.();
+      view.eventInspector?.renderContext();
+    }
+    for (const view of this.dayViews()) {
+      view.eventEditor?.closeHiddenTaskDialog();
+      view.renderAllDayEvents();
+      view.eventInspector?.renderContext();
+    }
+    for (const { view } of this.app.workspace.getLeavesOfType(INBOX_VIEW_TYPE)) {
+      if (!(view instanceof InboxView)) continue;
+      view.eventEditor?.closeHiddenTaskDialog();
+      view.render();
     }
   }
 
   reloadGoogle() {
-    for (const view of this.weekViews()) view.reloadGoogle();
-    this.refreshDayLinks();
+    return Promise.all([...this.weekViews(), ...this.dayViews()].map((view) => view.reloadGoogle()));
   }
 
   clearGoogle() { this.reloadGoogle(); }
 
-  indexNote(file) {
-    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+  async fetchGoogleGroups(first, after, calendars) {
+    const visible = calendars.filter((source) => googleCalendarVisible(source, this.googleVisibility));
+    const groups = await this.google.weekEvents(first, after, visible);
+    return groups.map(({ source, items }) => ({
+      source, events: items.map((item) => normalizeGoogleEvent(item, source)).filter(Boolean),
+    }));
+  }
+
+  visibleGoogleEvents(groups) {
+    return groups.filter(({ source }) => googleCalendarVisible(source, this.googleVisibility))
+      .flatMap(({ events }) => events);
+  }
+
+  canReschedule(event) {
+    return !event.taskUnscheduled && !this.isTaskHidden(event.shadowId) && (event.source === "shadow" || (event.source === "google" && event.calendarWritable && event.timeWritable
+      && Boolean(event.etag) && this.google.canCreateEvents()));
+  }
+
+  canEditGoogleEvent(event) {
+    return Boolean(event.calendarId && event.eventId && event.source === "google" && this.canReschedule(event));
+  }
+
+  updateGoogleInspectors(event, updated) {
+    for (const view of [...this.weekViews(), ...this.dayViews()]) {
+      const inspector = view.eventInspector;
+      if (inspector?.event?.source !== "google" || inspector.event.calendarId !== event.calendarId || inspector.event.eventId !== event.eventId) continue;
+      if (updated) {
+        inspector.event = updated;
+        inspector.renderContext();
+      } else {
+        inspector.hide(false);
+      }
+    }
+  }
+
+  previewEvents(events, includeAllDay) {
+    const preview = this.reschedulePreview;
+    if (!preview) return events;
+    const remaining = events.filter((event) => event.noteKey !== preview.event.noteKey);
+    return preview.next.allDay && !includeAllDay ? remaining : [...remaining, preview.next];
+  }
+
+  updateReschedulePreview(event, next, dropDay) {
+    this.reschedulePreview = next ? { event, next: { ...event, ...next, isReschedulePreview: true }, dropDay } : null;
+    if (!this.app?.workspace) return;
+    for (const view of this.weekViews()) view.render();
+    for (const view of this.dayViews()) view.renderAllDayEvents();
+  }
+
+  occurrenceNotesExist(event) {
+    const key = event.seriesNoteKey;
+    if (!key) return false;
+    const prefix = key.slice(0, -1) + ",";
+    return [...this.notes?.values() ?? []].some((note) => note.eventKey?.startsWith(prefix));
+  }
+
+  shadowSeriesChange(event, next, series = this.getShadow(event.shadowId)) {
+    if (Object.keys(series?.exceptions ?? {}).length) {
+      return { reason: "This series contains edited or skipped dates. Change just this event." };
+    }
+    const change = shiftShadowSeries(series, event, next);
+    if (!change) return { reason: "This repeat pattern cannot safely be changed as a series." };
+    if (change.anchorsChange && this.occurrenceNotesExist(event)) {
+      return { reason: "Individual occurrences have linked notes. Change just this event to keep them linked." };
+    }
+    return change;
+  }
+
+  googleSeriesChange(event, next, master) {
+    if (!master) return { reason: "Could not read the Google series." };
+    if (event.startMs < Date.now() || next.startMs < Date.now()) {
+      return { reason: "This change would alter Google series history. Change just this event." };
+    }
+    if (!event.allDay && master.start?.timeZone !== displayZone) {
+      return { reason: "This series uses a different time zone. Change just this event here." };
+    }
+    const day = (ms) => civilIndex(new Date(ms));
+    const shift = day(next.startMs) - day(event.startMs);
+    const recurrence = googleSeriesRule(master.recurrence, shift);
+    if (!recurrence) return { reason: "This Google repeat rule cannot safely be shifted as a series." };
+    if (next.startMs !== event.startMs && this.occurrenceNotesExist(event)) {
+      return { reason: "Individual occurrences have linked notes. Change just this event to keep them linked." };
+    }
+    return { recurrence };
+  }
+
+  async applyReschedule(event, next, scope, checkedMaster = null) {
+    if (event.source === "shadow") {
+      if (event.series && scope === "series") return this.rescheduleShadowSeries(event, next);
+      return this.saveShadow(event, event.series ? "occurrence" : "series", next, readRepeat(null, next), true);
+    }
+    if (scope === "series" && event.series) {
+      const current = await this.google.masterForReschedule(event);
+      if (current.etag !== checkedMaster?.etag) throw new Error("The Google series changed. Refresh and try again.");
+      const change = this.googleSeriesChange(event, next, current);
+      if (change.reason) throw new Error(change.reason);
+      await this.google.reschedule({ ...event, eventId: current.id, etag: current.etag },
+        googleEventTimes({ ...next, startZone: current.start?.timeZone, endZone: current.end?.timeZone }, displayZone), change.recurrence);
+    } else {
+      await this.google.reschedule(event, googleEventTimes(next, displayZone));
+    }
+    await this.reloadGoogle();
+  }
+
+  openRescheduleDialog(parent, event, proposed = event, options = {}) {
+    if (!this.canReschedule(event)) return;
+    this.rescheduleDialog?.close();
+    const gesture = Boolean(options.position);
+    const action = options.boundary ? (event.series ? "Change repeating event duration" : "Change event duration")
+      : (event.series ? "Reschedule repeating event" : "Reschedule event");
+    let busy = false;
+    const dialog = createDialog(parent, action, () => !busy);
+    this.rescheduleDialog = dialog;
+    this.rescheduleTaskId = event.taskCalendarId ? event.shadowId : null;
+    if (gesture) dialog.addClass("eventzoid-reschedule-popup");
+    let googleMaster = null;
+    let masterPending = false;
+    let masterReason = "";
+    dialog.addEventListener("close", () => {
+      if (this.rescheduleDialog !== dialog) return;
+      this.rescheduleDialog = null;
+      this.rescheduleTaskId = null;
+      if (gesture) this.updateReschedulePreview(event, null);
+      const initiator = options.initiator;
+      if (initiator?.isConnected) initiator.focus();
+      else if (gesture) this.app?.workspace && this.focusRescheduledEvent(event);
+    });
+    dialog.createEl("p", { text: event.title });
+    if (event.source === "google") {
+      dialog.createEl("p", { text: "Saves to " + event.calendar + " without guest update emails.", cls: "eventzoid-muted" });
+    }
+    const form = dialog.createEl("form", { cls: "eventzoid-event-form" });
+    const field = options.boundary || "start";
+    const original = new Date(event[field + "Ms"]);
+    let dateInput;
+    let timeInput;
+    if (!gesture) {
+      dateInput = createPickerField(form, {
+        label: "New " + field + " date", type: "date", value: dateKey(new Date(proposed[field + "Ms"])), attr: { required: "" },
+      });
+      if (!event.allDay) {
+        timeInput = createPickerField(form, {
+          label: "New " + field + " time", type: "time", value: clock(proposed[field + "Ms"]),
+          attr: { required: "", ...(options.boundary && { step: "900" }) },
+          durationFor: field === "end" ? (time) => (dateAndTime(dateInput.value + "T" + time) - event.startMs) / 60000 : undefined,
+        });
+      }
+    }
+    const preview = form.createEl("p", { cls: "eventzoid-muted", attr: { "aria-live": "polite" } });
+    const reason = form.createEl("p", { cls: "eventzoid-muted eventzoid-series-reason", attr: { "aria-live": "polite" } });
+    const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
+    const actions = form.createDiv("eventzoid-dialog-actions");
+    const cancel = actions.createEl("button", { text: "Cancel", attr: { type: "button" } });
+    const one = actions.createEl("button", {
+      text: event.series ? "Only this event" : options.boundary ? "Save duration" : "Reschedule",
+      cls: "mod-cta", attr: { type: "submit" },
+    });
+    const entire = event.series ? actions.createEl("button", { text: "All events in series", attr: { type: "button" } }) : null;
+    const read = () => {
+      if (!dateInput) return proposed;
+      const minute = timeInput ? minutesOfDay(timeInput.value) : null;
+      if (!options.boundary) return moveEventToDay(event, dateKey(original), dateInput.value, minute);
+      const day = civilDate(dateInput.value);
+      if (!day || !Number.isFinite(minute)) return null;
+      const minutes = (civilIndex(day) - civilIndex(original)) * 1440 + minute - clockMinutes(original);
+      return resizeTimedEvent(event, options.boundary, minutes);
+    };
+    const closeButton = dialog.querySelector?.('button[aria-label="Close"]');
+    const refresh = () => {
+      const next = read();
+      const changed = next && (next.startMs !== event.startMs || next.endMs !== event.endMs);
+      preview.setText(next ? eventWhen(next) : options.boundary
+        ? "Use a valid local time and keep at least 15 minutes." : "Choose a valid date and time.");
+      one.disabled = !changed || busy;
+      reason.hidden = true;
+      if (entire) {
+        const problem = masterPending ? "Checking the Google series…" : masterReason || (next && (event.source === "shadow"
+          ? this.shadowSeriesChange(event, next).reason : this.googleSeriesChange(event, next, googleMaster).reason));
+        entire.disabled = !changed || busy || Boolean(problem);
+        reason.hidden = !problem;
+        reason.setText(problem || "");
+      }
+    };
+    const commit = async (scope) => {
+      if (busy || (scope === "series" ? entire?.disabled : one.disabled)) return;
+      const next = read();
+      if (!next) return;
+      busy = cancel.disabled = true;
+      if (closeButton) closeButton.disabled = true;
+      refresh();
+      try {
+        await this.applyReschedule(event, next, scope, googleMaster);
+        busy = false;
+        dialog.close();
+        new Notice(scope === "series" ? "Series updated." : options.boundary ? "Event duration updated." : "Event rescheduled.");
+      } catch (error) {
+        status.setText(error.message || "Could not save this event change.");
+        busy = cancel.disabled = false;
+        if (closeButton) closeButton.disabled = false;
+        if (event.source === "google") {
+          await this.reloadGoogle();
+          one.disabled = true;
+          if (entire) entire.disabled = true;
+        } else refresh();
+      }
+    };
+    form.addEventListener("input", refresh);
+    cancel.addEventListener("click", () => { if (!busy) dialog.close(); });
+    form.addEventListener("submit", (e) => { e.preventDefault(); return commit("occurrence"); });
+    entire?.addEventListener("click", () => commit("series"));
+    if (entire && event.source === "google") {
+      if (event.startMs < Date.now()) masterReason = "This change would alter Google series history. Change just this event.";
+      else {
+        masterPending = true;
+        this.google.masterForReschedule(event).then((master) => {
+          googleMaster = master;
+        }).catch((error) => { masterReason = error.message || "Could not check the Google series."; })
+          .finally(() => { masterPending = false; if (dialog.open) refresh(); });
+      }
+    }
+    refresh();
+    dialog.showModal();
+    if (gesture) {
+      const position = options.position;
+      const win = dialog.ownerDocument?.defaultView;
+      const bounds = dialog.getBoundingClientRect?.();
+      if (win && bounds && Number.isFinite(position.x) && Number.isFinite(position.y)) {
+        const x = Math.max(12, Math.min(win.innerWidth - bounds.width - 12, position.x + 12));
+        const y = Math.max(12, Math.min(win.innerHeight - bounds.height - 12, position.y + 12));
+        dialog.style.left = x + "px";
+        dialog.style.top = y + "px";
+      }
+      this.updateReschedulePreview(event, proposed, options.dropDay);
+      cancel.focus?.();
+    }
+  }
+
+  focusRescheduledEvent(event) {
+    for (const view of [...this.weekViews(), ...this.dayViews()]) {
+      const card = [...view.contentEl.querySelectorAll("button[data-eventzoid-focus-key]")]
+        .find((button) => button.dataset.eventzoidFocusKey === event.noteKey);
+      if (card) { card.focus({ preventScroll: true }); return; }
+    }
+    this.weekViews()[0]?.scroller?.focus({ preventScroll: true });
+  }
+
+  eventCard(parent, event, day, onClick, height = 0, dragGeometry = null) {
+    const canDrag = !event.isReschedulePreview && this.canReschedule(event) && (event.allDay || dragGeometry);
+    const resize = Boolean(canDrag && !event.allDay && dragGeometry?.parent && dragGeometry.minuteHeight > 0);
+    const frame = resize ? parent.createDiv("eventzoid-event-frame") : null;
+    const card = (frame ?? parent).createEl(event.isReschedulePreview ? "div" : "button", {
+      cls: "eventzoid-event " + (event.allDay ? "eventzoid-pill" : "eventzoid-card")
+        + (event.isReschedulePreview ? " is-reschedule-preview" : ""),
+      attr: event.isReschedulePreview ? { "aria-hidden": "true" } :
+        { type: "button", "aria-label": event.title, title: event.title + " · " + event.calendar,
+          "data-eventzoid-focus-key": event.noteKey ?? event.key ?? "" },
+    });
+    card.toggleClass("is-shadow", event.source === "shadow" && !event.taskCalendarId);
+    card.toggleClass("is-task-event", Boolean(event.taskCalendarId));
+    card.toggleClass("is-task-done", Boolean(event.taskDone));
+    if (event.color) card.style.setProperty("--eventzoid-event-color", event.color);
+    const copy = card.createSpan("eventzoid-event-copy");
+    copy.createSpan({ cls: "eventzoid-event-title", text: event.title });
+    if (height >= 31) {
+      copy.createSpan({ cls: "eventzoid-event-time", text: clock(event.startMs) + "–" + clock(event.endMs) });
+    }
+    const count = this.notesForCard(event, day).length;
+    if (count) {
+      card.setAttribute("aria-description", count + (count === 1 ? " event note" : " event notes"));
+      const badge = card.createSpan({ cls: "eventzoid-note-count", attr: { "aria-hidden": "true" } });
+      setIcon(badge.createSpan(), "file-text");
+      badge.createSpan({ text: String(count) });
+    }
+    if (event.isReschedulePreview) return card;
+    card.addEventListener("click", onClick);
+    if (canDrag) {
+      card.draggable = true;
+      card.addEventListener("dragstart", (drag) => {
+        if (!drag.dataTransfer || (dragGeometry && !dragGeometry.minuteHeight)) { drag.preventDefault(); return; }
+        const grabbed = dragGeometry
+          ? dragGeometry.start + (drag.clientY - card.getBoundingClientRect().top) / dragGeometry.minuteHeight
+          : null;
+        this.eventDrag = { event, day, grabbed, initiator: card };
+        drag.dataTransfer.effectAllowed = "move";
+        drag.dataTransfer.setData("text/x-eventzoid-event", "1");
+      });
+      card.addEventListener("dragend", () => {
+        this.eventDrag = null;
+        for (const view of this.weekViews()) view.clearDropSlotPreview();
+      });
+    }
+    if (resize) this.addResizeHandles(frame, event, day, dragGeometry, height);
+    return frame ?? card;
+  }
+
+  addResizeHandles(frame, event, day, geometry, height) {
+    const date = civilDate(day);
+    const midnight = startOfDay(date).getTime();
+    const dayEnd = startOfDay(addDays(date, 1)).getTime();
+    for (const boundary of ["start", "end"]) {
+      const ms = event[boundary + "Ms"];
+      const at = ms === dayEnd ? 1440 : clockMinutes(new Date(ms));
+      // A clipped edge is not the event's real boundary.
+      if ((boundary === "start" ? (ms < midnight || ms >= dayEnd) : (ms <= midnight || ms > dayEnd)) ||
+        at < geometry.from || at > geometry.to) continue;
+      const title = "Change " + boundary + " time for " + event.title;
+      const handle = frame.createEl("button", {
+        cls: "eventzoid-resize-handle is-" + boundary, attr: { type: "button", "aria-label": title, title },
+      });
+      let tracking = null;
+      let ignoreClick = false;
+      const reset = () => {
+        const previous = tracking;
+        tracking = null;
+        if (!previous) return null;
+        frame.style.top = previous.top;
+        frame.style.height = previous.height;
+        frame.classList.remove("is-resizing");
+        return previous;
+      };
+      handle.addEventListener("pointerdown", (pointer) => {
+        if (pointer.button !== 0 || !pointer.isPrimary) return;
+        pointer.stopPropagation();
+        pointer.preventDefault();
+        handle.focus({ preventScroll: true });
+        tracking = { id: pointer.pointerId, y: pointer.clientY, top: frame.style.top, height: frame.style.height, next: null };
+        handle.setPointerCapture(pointer.pointerId);
+      });
+      handle.addEventListener("pointermove", (pointer) => {
+        if (!tracking || tracking.id !== pointer.pointerId) return;
+        const dy = pointer.clientY - tracking.y;
+        if (Math.abs(dy) < 3 && !tracking.next) return;
+        const next = resizeTimedEvent(event, boundary, dy / geometry.minuteHeight);
+        if (!next) return;
+        tracking.next = next;
+        const span = spanForDay(next, date, { from: geometry.from, to: geometry.to });
+        if (!span) return;
+        frame.classList.add("is-resizing");
+        const duration = geometry.to - geometry.from;
+        frame.style.top = ((span.start - geometry.from) * 100 / duration) + "%";
+        frame.style.height = ((span.end - span.start) * 100 / duration) + "%";
+      });
+      handle.addEventListener("pointerup", (pointer) => {
+        if (!tracking || tracking.id !== pointer.pointerId) return;
+        const previous = reset();
+        ignoreClick = true;
+        setTimeout(() => { ignoreClick = false; }, 0);
+        pointer.preventDefault();
+        const next = previous.next;
+        if (next && (next.startMs !== event.startMs || next.endMs !== event.endMs)) {
+          this.openRescheduleDialog(geometry.parent, event, next, {
+            position: { x: pointer.clientX, y: pointer.clientY }, boundary, initiator: handle,
+          });
+        } else if (Math.abs(pointer.clientY - previous.y) < 3) {
+          this.openRescheduleDialog(geometry.parent, event, event, { boundary, initiator: handle });
+        }
+      });
+      handle.addEventListener("pointercancel", reset);
+      handle.addEventListener("lostpointercapture", reset);
+      handle.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape" || !tracking) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const { id } = reset();
+        if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
+      });
+      handle.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!ignoreClick) this.openRescheduleDialog(geometry.parent, event, event, { boundary, initiator: handle });
+      });
+      if (height < 26) handle.classList.add("is-tight");
+    }
+  }
+
+  indexNote(file, cache = this.app.metadataCache.getFileCache(file)) {
+    if (!cache) return false;
+    const { frontmatter } = cache;
     const type = frontmatter?.[TYPE_PROPERTY];
     if (type && !["Day note", "Event", "This occurrence", "Series"].includes(type)) return this.notes.delete(file.path);
     const day = civilDate(frontmatter?.[DATE_PROPERTY]) ? frontmatter[DATE_PROPERTY] : null;
@@ -1645,24 +2718,6 @@ module.exports = class EventZoidPlugin extends Plugin {
     ];
   }
 
-  async noteEventKeysForDay(key) {
-    const noteKeys = new Set([...this.notes.values()].map(({ eventKey }) => eventKey).filter(Boolean));
-    if (!noteKeys.size) return [];
-    const first = civilDate(key);
-    const after = addDays(first, 1);
-    const events = visibleShadows(this.shadows, first, after);
-    if (this.google.connected() && [...noteKeys].some((noteKey) => noteKey.startsWith('["google",'))) {
-      const calendars = (await this.google.listCalendars()).filter((calendar) => googleCalendarVisible(calendar, this.googleVisibility));
-      const groups = await this.google.weekEvents(startOfDay(first), startOfDay(after), calendars);
-      events.push(...groups.flatMap(({ source, items }) => items.map((item) => normalizeGoogleEvent(item, source)).filter(Boolean)));
-    }
-    const from = startOfDay(first).getTime();
-    const to = startOfDay(after).getTime();
-    const activeKeys = events.filter((event) => event.startMs < to && event.endMs > from)
-      .flatMap((event) => [event.noteKey, event.seriesNoteKey]).filter((eventKey) => noteKeys.has(eventKey));
-    return [...new Set(activeKeys)].sort();
-  }
-
   async createDatedNote(day, eventKey, type) {
     if (!civilDate(day)) throw new Error("Choose a calendar date first.");
     const folder = NOTE_FOLDER + "/" + day;
@@ -1670,15 +2725,26 @@ module.exports = class EventZoidPlugin extends Plugin {
     const dateLine = DATE_PROPERTY + ": " + JSON.stringify(day) + "\n";
     const eventLine = eventKey ? EVENT_PROPERTY + ": " + JSON.stringify(eventKey) + "\n" : "";
     const typeLine = TYPE_PROPERTY + ": " + JSON.stringify(type) + "\n";
-    const file = await this.createNoteFile(folder, "Untitled note", "---\n" + dateLine + eventLine + typeLine + "---\n\n");
+    const file = await this.createUniqueFile(folder, "Untitled note", "md", "---\n" + dateLine + eventLine + typeLine + "---\n\n");
     this.notes.set(file.path, { file, day, eventKey });
-    this.redraw(Boolean(eventKey));
+    this.redraw();
     return file;
   }
 
   createScratchNote() {
-    const content = `---\n${DATE_PROPERTY}: "${dateKey(new Date())}"\n${TYPE_PROPERTY}: Scratch\n---\n\n`;
-    return this.createNoteFile(SCRATCH_FOLDER, "Untitled scratch", content);
+    const content = `---\n${DATE_PROPERTY}: "${dateKey(new Date())}"\n${TYPE_PROPERTY}: Memo\n---\n\n`;
+    return this.createUniqueFile(SCRATCH_FOLDER, "Untitled memo", "md", content);
+  }
+
+  requireCanvas() {
+    if (this.app.viewRegistry?.getTypeByExtension?.("canvas") !== "canvas") {
+      throw new Error("Enable Canvas under Settings → Core plugins.");
+    }
+  }
+
+  createScratchCanvas() {
+    this.requireCanvas();
+    return this.createUniqueFile(SCRATCH_FOLDER, "Untitled canvas", "canvas", '{"nodes":[],"edges":[]}\n');
   }
 
   async ensureNoteFolder(path) {
@@ -1691,11 +2757,11 @@ module.exports = class EventZoidPlugin extends Plugin {
     }
   }
 
-  async createNoteFile(folder, basename, content) {
+  async createUniqueFile(folder, basename, extension, content) {
     const { vault } = this.app;
     await this.ensureNoteFolder(folder);
     for (let suffix = 1; suffix <= 1000; suffix++) {
-      const filePath = folder + "/" + basename + (suffix === 1 ? "" : " " + suffix) + ".md";
+      const filePath = folder + "/" + basename + (suffix === 1 ? "" : " " + suffix) + "." + extension;
       if (vault.getAbstractFileByPath(filePath)) continue;
       try {
         return await vault.create(filePath, content);
@@ -1703,30 +2769,61 @@ module.exports = class EventZoidPlugin extends Plugin {
         if (!vault.getAbstractFileByPath(filePath)) throw error;
       }
     }
-    throw new Error("Could not find a free note name.");
+    throw new Error("Could not find an available file name.");
   }
 
-  queueSave(update, refreshDayLinks = false) {
+  renderHabitPlacement(parent) {
+    const label = parent.createEl("label", { cls: "eventzoid-habit-placement", text: "Habit placement" });
+    const placement = dropdown(label);
+    for (const [value, text] of WEEK_HABIT_PLACEMENTS) {
+      placement.createEl("option", { attr: { value }, text });
+    }
+    this.bindCalendarPreference(placement, "value", "weekHabitPlacement");
+  }
+
+  bindCalendarPreference(control, property, setting) {
+    control[property] = this[setting];
+    control.addEventListener("change", async () => {
+      const value = control[property];
+      control.disabled = true;
+      try {
+        await this.queueSave((state) => { state[setting] = value; });
+      } catch {
+        control[property] = this[setting];
+        new Notice("Could not save your calendar setting.");
+      } finally {
+        control.disabled = false;
+      }
+    });
+  }
+
+  queueSave(update) {
     const write = this.stateWrites.then(async () => {
       const state = {
         schedule: { ...this.schedule, days: [...this.schedule.days] },
-        showRoutines: this.showRoutines,
+        weekHabitPlacement: this.weekHabitPlacement,
+        dimPastWeekEvents: this.dimPastWeekEvents,
         shadows: this.shadows.map((item) => structuredClone(item)),
+        taskVisibility: this.taskVisibility,
         googleVisibility: this.googleVisibility,
         weatherLocation: this.weatherLocation,
         assistModel: this.assistModel,
         assistSettings: this.assistSettings,
+        savedWorkspaces: this.savedWorkspaces,
       };
-      update(state);
+      await update(state);
       await this.saveData(state);
       this.schedule = state.schedule;
-      this.showRoutines = state.showRoutines;
+      this.weekHabitPlacement = state.weekHabitPlacement;
+      this.dimPastWeekEvents = state.dimPastWeekEvents;
       this.shadows = state.shadows;
+      this.taskVisibility = state.taskVisibility;
       this.googleVisibility = state.googleVisibility;
       this.weatherLocation = state.weatherLocation;
       this.assistModel = state.assistModel;
       this.assistSettings = state.assistSettings;
-      this.redraw(refreshDayLinks);
+      this.savedWorkspaces = state.savedWorkspaces;
+      this.redraw();
     });
     this.stateWrites = write.catch(() => {});
     return write;
@@ -1759,39 +2856,220 @@ module.exports = class EventZoidPlugin extends Plugin {
     for (const view of this.weekViews()) view.reloadWeather();
   }
 
-  getShadow(id) { return this.shadows.find((event) => event?.id === id); }
+  async refreshTaskCalendars() {
+    if (await this.taskStore.refresh()) this.redraw();
+  }
 
-  saveShadow(event, scope, fields, repeat) {
-    return this.queueSave((state) => {
-      if (!event) {
-        state.shadows.push({ id: randomUUID(), ...shadowFields(fields), repeat, exceptions: {} });
-        return;
+  isTaskHidden(id) {
+    return !this.showPrivateTaskCalendars && Boolean(this.taskStore?.entries?.get(id)?.calendar.isPrivate);
+  }
+
+  isTaskCalendarVisible(calendar) {
+    return this.taskVisibility[calendar.id] !== false && (!calendar.isPrivate || this.showPrivateTaskCalendars);
+  }
+
+  decorateLocalEvent(event) {
+    const entry = this.taskStore?.entries.get(event.shadowId);
+    if (!entry) return event;
+    return { ...event, taskCalendarId: entry.calendar.id, calendar: entry.calendar.name, parentTaskId: entry.parentId,
+      color: entry.calendar.color, taskDone: /^[xX]$/.test(entry.status),
+      taskInProgress: entry.inProgress, taskTreeDone: entry.treeDone };
+  }
+
+  visibleLocalEvents(first, lastExclusive) {
+    const entries = this.taskStore.entries;
+    const records = this.shadows.filter((record) => !entries.has(record?.id));
+    for (const { record, calendar } of entries.values()) {
+      if (record && this.taskVisibility[calendar.id] !== false && !this.isTaskHidden(record.id)) records.push(record);
+    }
+    return visibleShadows(records, first, lastExclusive).map((event) => this.decorateLocalEvent(event));
+  }
+
+  unscheduledTaskEvent(entry) {
+    const { id, title } = entry.editableRecord;
+    return this.decorateLocalEvent({ title, shadowId: id, noteKey: JSON.stringify(["shadow", id]),
+      source: "shadow", taskUnscheduled: true, allDay: false, series: false });
+  }
+
+  inboxTasks() {
+    const tasks = [];
+    for (const entry of this.taskStore.entries.values()) {
+      if (!this.isTaskCalendarVisible(entry.calendar)) continue;
+      if (!entry.record) tasks.push(this.unscheduledTaskEvent(entry));
+      else if (entry.treeDone) {
+        const event = this.relatedTaskEvent(entry, civilDate(entry.record.start.slice(0, 10)));
+        if (event) tasks.push(event);
       }
+    }
+    return tasks;
+  }
 
-      const i = state.shadows.findIndex((series) => series?.id === event.shadowId);
-      if (i === -1) throw new Error("This shadow event no longer exists.");
-      const series = state.shadows[i];
+  upcomingTasks(today, dayCount) {
+    const todayKey = dateKey(today);
+    const from = startOfDay(today).getTime();
+    const after = addDays(today, dayCount);
+    const groups = new Map(Array.from({ length: dayCount }, (_, index) => [dateKey(addDays(today, index)), []]));
+    const entries = [...this.taskStore.entries.values()].filter(({ calendar }) => this.isTaskCalendarVisible(calendar));
+    const scheduled = entries.filter(({ record }) => record);
+    const display = (event) => ({ ...this.decorateLocalEvent(event), relatedDay: dateKey(new Date(event.startMs)) });
+    const overdue = scheduled.map(({ record }) => latestOverdueTask(record, today)).filter(Boolean)
+      .sort((a, b) => a.startMs - b.startMs || a.title.localeCompare(b.title)).map(display);
+    for (const event of visibleShadows(scheduled.map(({ record }) => record), today, after)
+      .sort((a, b) => a.startMs - b.startMs || a.title.localeCompare(b.title))) {
+      const task = display(event);
+      groups.get(task.startMs < from ? todayKey : task.relatedDay)?.push(task);
+    }
+    const children = new Map();
+    for (const entry of entries) {
+      if (entry.record || !entry.parentId) continue;
+      if (!children.has(entry.parentId)) children.set(entry.parentId, []);
+      children.get(entry.parentId).push(entry);
+    }
+    for (const tasks of [overdue, ...groups.values()]) {
+      const seen = new Set(tasks.map(({ shadowId }) => shadowId));
+      for (const { shadowId } of tasks) {
+        for (const child of children.get(shadowId) ?? []) {
+          const { id } = child.editableRecord;
+          if (seen.has(id)) continue;
+          seen.add(id);
+          tasks.push(this.unscheduledTaskEvent(child));
+        }
+      }
+    }
+    return { overdue, groups };
+  }
+
+  includeDaySubtasks(events, date) {
+    if (!events.length) return events;
+    const children = new Map();
+    for (const entry of this.taskStore.entries.values()) {
+      const { parentId, calendar } = entry;
+      if (!parentId || this.taskVisibility[calendar.id] === false || this.isTaskHidden(entry.editableRecord.id)) continue;
+      if (!children.has(parentId)) children.set(parentId, []);
+      children.get(parentId).push(entry);
+    }
+    const tasks = [...events];
+    const seen = new Set(tasks.map(({ shadowId }) => shadowId));
+    for (const parent of tasks) {
+      for (const entry of children.get(parent.shadowId) ?? []) {
+        const { id } = entry.editableRecord;
+        if (seen.has(id)) continue;
+        const event = this.relatedTaskEvent(entry, date);
+        if (!event) continue;
+        tasks.push(event);
+        seen.add(id);
+      }
+    }
+    return tasks;
+  }
+
+  relatedTaskEvent(entry, date) {
+    const { record } = entry;
+    if (!record) return this.unscheduledTaskEvent(entry);
+    const anchor = civilDate(record.start.slice(0, 10));
+    if (!anchor) return null;
+    const until = civilDate(record.repeat?.until);
+    const nearby = until && until < date ? until : date < anchor ? anchor : date;
+    const recurring = record.repeat?.type === "daily" || record.repeat?.type === "weekly";
+    const occurrences = recurring ? visibleShadows([record], addDays(nearby, -7), addDays(nearby, 8)) : [];
+    const dayStart = startOfDay(date).getTime();
+    occurrences.sort((a, b) => Math.abs(a.startMs - dayStart) - Math.abs(b.startMs - dayStart));
+    const event = occurrences[0] ?? visibleShadows([record], anchor, addDays(anchor, recurring ? 8 : 1))[0];
+    return event && { ...this.decorateLocalEvent(event), relatedDay: dateKey(new Date(event.startMs)) };
+  }
+
+  async openTaskSource(id) {
+    const entry = this.taskStore.entries.get(id);
+    if (!entry) throw new Error("This task no longer exists.");
+    await this.app.workspace.openLinkText(entry.calendar.file.path + "#^eventzoid-" + id, "", true);
+  }
+
+  async setTaskChecked(id, done) {
+    const api = this.app.plugins?.plugins?.["obsidian-tasks-plugin"]?.apiV1;
+    await this.taskStore.setChecked(id, done, api?.executeToggleTaskDoneCommand?.bind(api));
+    await this.refreshTaskCalendars();
+  }
+
+  async moveTask(id, anchorId, position) {
+    if (this.isTaskHidden(id) || this.isTaskHidden(anchorId)) throw new Error("Show private calendars to move these tasks.");
+    await this.taskStore.moveTask(id, anchorId, position);
+    await this.refreshTaskCalendars();
+  }
+
+  migrateShadows(calendarId) {
+    return this.queueSave(async (state) => {
+      const records = state.shadows.map(shadowRecord);
+      if (records.some((record) => !record)) throw new Error("A shadow event has invalid data. Its source records were kept.");
+      await this.taskStore.import(calendarId, records);
+      await this.taskStore.refresh();
+      if (records.some(({ id }) => !this.taskStore.entries.get(id)?.record)) {
+        throw new Error("Could not verify every imported task. The source records were kept.");
+      }
+      state.shadows = [];
+    });
+  }
+
+  getShadow(id) {
+    const entry = this.taskStore?.entries.get(id);
+    if (entry) return entry.record;
+    return this.shadows.find((event) => event?.id === id);
+  }
+
+  confirmCurrentShadow(series, event) {
+    const day = civilDate(dateKey(new Date(event.startMs)));
+    const current = visibleShadows([series], day, addDays(day, 1)).find((candidate) =>
+      !candidate.series || candidate.occurrence === event.occurrence);
+    if (!current || ["start", "end", "title", "location", "description", "allDay", "series"].some((key) => current[key] !== event[key])) {
+      throw new Error("This event changed. Reopen it before rescheduling.");
+    }
+  }
+
+  rescheduleShadowSeries(event, next) {
+    return this.updateLocalEvent(event, null, (series) => {
+      this.confirmCurrentShadow(series, event);
+      const change = this.shadowSeriesChange(event, next, series);
+      if (change.reason) throw new Error(change.reason);
+      return { id: series.id, ...shadowFields(change.fields), repeat: change.repeat, exceptions: {} };
+    });
+  }
+
+  async createTask(fields, { calendarId, repeat = readRepeat(null), parentId = null, id = randomUUID(), placement = null }) {
+    await this.taskStore.import(calendarId, [{ id, ...shadowFields(fields), repeat, exceptions: {} }], parentId, placement);
+    return this.refreshTaskCalendars();
+  }
+
+  async saveShadow(event, scope, fields, repeat, protectExisting = false, calendarId = null) {
+    if (!event) return this.createTask(fields, { calendarId, repeat });
+    return this.updateLocalEvent(event, calendarId, (series) => {
+      if (protectExisting) this.confirmCurrentShadow(series, event);
       if (scope === "occurrence") {
-        if (!series.repeat || series.repeat.type === "none") throw new Error("This shadow event is no longer recurring.");
-        (series.exceptions ??= {})[event.occurrence] = shadowFields(fields);
-      } else {
-        const exceptions = repeat.type !== "none" ? series.exceptions ?? {} : {};
-        state.shadows[i] = { id: series.id, ...shadowFields(fields), repeat, exceptions };
+        if (!series.repeat || series.repeat.type === "none") throw new Error("This event is no longer recurring.");
+        return { ...series, exceptions: { ...series.exceptions, [event.occurrence]: shadowFields(fields) } };
       }
-    }, true);
+      const exceptions = repeat.type !== "none" ? series.exceptions ?? {} : {};
+      return { id: series.id, ...shadowFields(fields), repeat, exceptions };
+    });
   }
 
   deleteShadow(event, scope) {
+    return this.updateLocalEvent(event, null, (series) => {
+      if (scope !== "occurrence") return null;
+      if (!series.repeat || series.repeat.type === "none") throw new Error("This event is no longer recurring.");
+      return { ...series, exceptions: { ...series.exceptions, [event.occurrence]: null } };
+    });
+  }
+
+  async updateLocalEvent(event, calendarId, update) {
+    if (event.taskCalendarId || this.taskStore?.entries.has(event.shadowId)) {
+      await this.taskStore.update(event.shadowId, calendarId, update);
+      return this.refreshTaskCalendars();
+    }
     return this.queueSave((state) => {
       const i = state.shadows.findIndex((series) => series?.id === event.shadowId);
-      if (i === -1) throw new Error("This shadow event no longer exists.");
-      if (scope === "occurrence") {
-        const series = state.shadows[i];
-        if (!series.repeat || series.repeat.type === "none") throw new Error("This shadow event is no longer recurring.");
-        (series.exceptions ??= {})[event.occurrence] = null;
-      } else {
-        state.shadows.splice(i, 1);
-      }
-    }, true);
+      if (i === -1) throw new Error("This event no longer exists.");
+      const next = update(state.shadows[i]);
+      if (next) state.shadows[i] = next;
+      else state.shadows.splice(i, 1);
+    });
   }
 };

@@ -1,6 +1,6 @@
 # EventZoid
 
-EventZoid is an Obsidian Desktop week calendar with live, read-only Google events, vault-local shadow events, and Markdown notes grouped by date.
+EventZoid is an Obsidian Desktop week calendar with live Google events (read-only by default), vault-local task calendars, and Markdown notes grouped by date.
 
 ## Build and test
 
@@ -13,34 +13,74 @@ Run `node scripts/build.cjs` and `node --test`. The plugin package is built in `
 3. EventZoid starts with the primary calendar and calendars selected in Google. Use **Calendars** in the week toolbar to show or hide individual calendars in this vault. Use the cloud button to refresh or disconnect. Google tokens are stored in Obsidian’s local secret storage.
 4. To create Google events, choose **New Google event** and approve event write access using the same Google account. Select a writable calendar and choose whether the event repeats daily, weekly, monthly, or yearly. Weekly rules can include multiple weekdays, and repeats can end on a date.
 
+## Reschedule an event
+
+Drag a timed event onto the Week grid or, in a split layout, drag an all-day event from **Day** to a date heading in **Week**. Its preview stays at the destination while you decide. Click **Cancel** or press **Escape** to put it back unchanged. The inspector's **Reschedule** button opens an editable date and time form without dragging.
+
+Drag the top or bottom handle on a timed event to adjust just its start or end. The handles appear on hover or keyboard focus; press Enter on one to enter a date and time instead. The calendar snaps gestures to 15-minute increments, and resizing requires at least 15 minutes. A clipped edge of a multi-day event is not a resize handle.
+
+For a repeating event, choose **Only this event** to keep its original occurrence identity and linked notes, or **All events in series** to change the series master once. A whole local series change is blocked when that would strand linked occurrence notes or invalidate edited or skipped dates. Google whole-series edits are limited to future first occurrences in simple daily or weekly series, with no exceptions and the current display time zone for timed events. Some rules and unsafe changes are disabled with a reason.
+
+Task events are saved in the vault. To move Google events, enable write access from the Google Calendar cloud menu. Only ordinary events you organize on writable calendars are eligible. Guest update emails are not requested; reschedule in Google Calendar itself when you need to notify guests. If another client already changed the event, EventZoid refreshes instead of overwriting it.
+
+### Self-hosted calendars
+
+[Radicale](https://radicale.org/v3.html) is an appropriate optional CalDAV server; EventZoid does not currently connect to it. A provider should start with an explicitly configured HTTPS collection URL and credentials in Obsidian secret storage, then retrieve the visible window with calendar-query REPORT. Use a proper iCalendar parser so timed, all-day, time-zone and recurrence data survive a round trip. For writes, fetch the full event resource, preserve its UID, unrelated properties and recurrence exceptions, then use an ETag-conditional PUT. Test conflict, daylight-saving and occurrence behavior with a disposable calendar before adding provider discovery or enabling writes. It does not replace Google Calendar and requires no deployment for today's work.
+
 ## Calendar and notes
 
-- Double-click an empty timed slot or space in the all-day row to create a shadow event in this vault. The toolbar’s **+** also opens the creation form. Edit or delete shadow events from the event sidebar. Repeating events support daily and weekly patterns, with **This occurrence** and **Whole series** actions. Weekly rules can include multiple weekdays.
-- Click an event to open its details and notes in the right sidebar. Recurring events have **Series notes** shared by every occurrence and **This occurrence** notes for one session. Click a note to open its Markdown file beside the calendar, or use its trash icon to move the file to Trash. Date-only notes are available in **Day**.
+- Use **Calendars → New task calendar** to create a named, colored calendar such as Personal or Work. Each calendar is a Markdown note under `EventZoid Tasks/`; its checkboxes use your Obsidian Tasks format. Update visibility and colors in **Calendars**, or use the file button to open the note.
+- Set a task calendar to **Private** in **Calendars** to hide it from Week and Day. The eye button next to **Assist** shows or hides all private calendars for the current session. Their source notes and Obsidian Tasks still show the original tasks.
+- Double-click an empty timed slot, or use **New task event** in the toolbar to create a timed or all-day task. Edit a task to change its calendar. Dotted edges identify task events. Repeating events support daily and weekly patterns and can be edited per occurrence or as a whole series.
+- **Calendars → Import shadow events** moves existing shadow events into a task calendar you choose. Series, occurrence edits and linked notes carry over.
+- Click an event to show its details and notes alongside the calendar in Week or Day. Drag the divider to resize the sidebar. Recurring events have **Series** notes shared by every occurrence and **This time** notes for one session. Open a note or click **+ Note** to edit it in a split to the right. When there is already a split to the right, each note gets its own tab there. Use the trash icon to move a file to Trash. Date-only notes are available in **Day**.
 - Calendar notes live under `EventZoid Notes/`. `eventzoid-date` records the date selected when the note was created. The `eventzoid-event` property links it to an event or series, and `eventzoid-type` supplies its label in Day.
-- Use **Work hours** in the toolbar to set the faint background range. Under **Visible hours**, show the full day, match the work hours, or choose a custom time range. EventZoid uses the vault’s current theme.
+- Use **Work hours** in the toolbar to set the faint background range. Under **Visible hours**, show the full day, match the work hours, or choose a custom time range. **Default event duration** sets new timed events to 15, 30, or 60 minutes. EventZoid uses the vault’s current theme.
+- Week dims events after they end by default. Change this with **Calendars → Dim past events**.
 - Choose **Weather location** in the week toolbar and search for a city. Forecast icons appear next to dates covered by Open-Meteo. Click an icon for the high, low, chance of precipitation, and maximum wind.
 
 ## Day dashboard
 
-Choose **Day** in the mode switch, or click a date number in Week. EventZoid creates a dashboard note for that date in `EventZoid Days/` and embeds the shared `Day items.base`. **New day note** adds a note for the date on screen and opens it beside the table. The table includes dated items, Scratch notes, and notes linked to occurrences or series on the selected date. Set `eventzoid-date` and `eventzoid-type` on another Markdown item, or link a file from the dashboard note, to include it in the same view. Enable Obsidian’s built-in Bases plugin to render the table.
+Run **EventZoid: Open Day**, use the Day ribbon icon, or click a date number in Week. The date open in Day has a purple badge in Week. If it is today, the purple ring surrounds the Today badge. EventZoid creates a journal for that date in `EventZoid Days/`. **New memo** opens a blank memo in Memo view and puts the cursor in its editor.
 
-Write directly under **Journal**. Obsidian saves your edits to the dashboard Markdown file. Below the journal, **Add routine** creates a habit or medication schedule starting on the displayed date. Choose the weekdays and add exact times or named windows. A habit can also be set to **Any time**. The medication section appears on days with scheduled slots.
+Write directly under **Journal**. Obsidian saves your edits to the dashboard Markdown file. Use **Work hours → Habits → Add habit** from Day or Week to create a habit starting on the selected date. Choose the weekdays and add exact times or named windows, or use **Any time**. Add an optional **Label** to group it with other habits in Day.
 
-**Time windows** sets the shared hours for Morning, Noon, Evening, and Night. An end time earlier than the start means the window ends the next day. Week shows a compact marker at the exact time or the first visible part of the window, alongside any overlapping events. Click it to find the check-in in Day. Hide these markers with **Calendars → Timed routines**. Routine data stays in the Obsidian vault.
+All-day Google and legacy shadow events appear above **Habits**. The **Tasks** section below Habits shows timed and all-day tasks on the selected date. Create, edit or check off tasks there, or open a task's details to reschedule it, delete it or jump to its Markdown checkbox. A repeating EventZoid series shares one checkbox.
 
-Use the pencil on a habit row or medication pill to edit that slot’s timing. The change starts on the date shown in Day and applies until the next existing schedule change. Earlier days retain their timing, and all check-ins stay attached to their original dates.
+Use a task’s tree button in Day to add a subtask, move it under another task in the same calendar, or make it top level. Subtasks use native indented checkboxes and appear under the parent in Day, even when scheduled for another day or left unscheduled. Use the chevron to collapse the branch.
 
-Checking a habit or medication slot records the date and time you clicked. Unchecking clears that timestamp, and checking again saves a fresh one. Routine definitions live in `EventZoid Habits/routines.json`, with a separate log per tracked date in `EventZoid Habits/Logs/`.
+Open **EventZoid Inbox** from the ribbon or command palette to see unscheduled tasks in the right sidebar. Use **Schedule task** when editing a task to give it a date or move it back to Inbox.
 
-## Scratch notes
+Use **Work hours → Habits → Habit placement** or **Calendars → Habit placement** in Week to choose **Day header**, **Inline in calendar**, or **Hidden**. Inline habits sit at their scheduled time or the start of their time window, and **Any time** habits stay in the header. Check off habits in Day.
 
-Choose **Scratch** in the week toolbar or run **EventZoid: Open Scratch**. A fresh Scratch view opens the most recently edited note beside a list grouped by day of last edit. Click another note to open its own tab inside Scratch. Middle-click a tab or use its close button to close it. **New scratch note** creates an ordinary Markdown file in `EventZoid Scratch/` and opens it in a Scratch note tab. Choose **Week** to return to the calendar.
+Under **Work hours → General**, **Time windows** sets the shared hours for Morning, Noon, Evening, and Night. An end time earlier than the start means the window ends the next day. Routine data stays in the Obsidian vault.
 
-To make your New note shortcut open Scratch from anywhere in the vault, move the binding from Obsidian’s **Create new note** to **EventZoid: New scratch note** in **Settings → Hotkeys**.
+Use the pencil on a habit row to rename the habit, change its label, weekdays, or timing, or to archive or delete it. **Work hours → Habits** lists all available habits with individual **Edit**, **Archive** and **Delete** buttons. Schedule edits start on the selected date and apply until the next existing schedule change. **Archive** stops the habit from the selected date and keeps earlier days and their check-ins. **Delete** permanently removes the habit and all its check-ins from every day. To delete an archived habit, open a day from before it was archived.
+
+Checking a habit slot records the date and time you clicked. Unchecking clears that timestamp, and checking again saves a fresh one. Habit definitions live in `EventZoid Habits/routines.json`, with a separate log per tracked date in `EventZoid Habits/Logs/`.
+
+## Memo
+
+Run **EventZoid: Open Memo** or use the Memo ribbon icon. Memo opens the most recently edited item beside a list grouped by day of last edit. Click a memo to open its tab. Middle-click a tab or use its close button to close it. **New memo** creates an ordinary Markdown file in `EventZoid Scratch/` and opens it in a Memo tab. Use the calendar ribbon icon or **EventZoid: Open week view** to return to the calendar.
+
+To make your New note shortcut open Memo from anywhere in the vault, move the binding from Obsidian’s **Create new note** to **EventZoid: New memo** in **Settings → Hotkeys**.
+
+**New canvas** saves a `.canvas` file in `EventZoid Scratch/` and opens the native Canvas editor in a Memo tab. Canvases appear in the same date-grouped list as your memos. Enable the built-in **Canvas** plugin to create or open them.
+
+Use the trash icon next to a memo or canvas and confirm **Move to Trash** to remove the actual file from the vault. If its tab is open, it closes.
+
+## Workspaces
+
+Use the **Switch EventZoid workspace** ribbon button to load a saved workspace or open **Manage EventZoid workspaces**. New workspaces save the current layout and open tabs. Edit the name, icon or color, or choose **Replace saved layout with the current layout** to update the snapshot. Deleting a workspace removes its snapshot.
 
 ## Assist
 
 Run [Llama.app](https://github.com/ggml-org/Llama-macOS) and open **Assist** in Week. Choose an installed model and click **Sum week**. EventZoid sends the text of Markdown notes created during the week on screen to the local Llama server and shows the reply in a modal. It reads Llama.app’s local port on macOS and remembers your model in this vault. Closing the summary cancels the request.
 
 Use the refresh icon next to the picker to fetch the latest model list. **Model settings** saves temperature, reply length, and reasoning separately for each model in this vault. For Qwen2.5-Coder 3B Instruct Q4_K_M it also offers a copyable 8K, single-slot launch preset for Llama.app.
+
+## Codex Sessions prototype
+
+On macOS, run **EventZoid: Open Codex sessions** to open the right sidebar. The panel reads local activity from Nocilla’s existing Codex status hooks. It shows running sessions and turns that finished in the last 30 minutes while their hook host is still running.
+
+When available, the local Codex app-server adds the title, model, and a short excerpt from the last saved reply in the three newest turns. Excerpts stay in memory while the panel is open. **Open in Codex** jumps to the session. Context fill and regular ChatGPT conversations are outside this first experiment.

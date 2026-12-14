@@ -1,17 +1,22 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const calendar = require("../src/calendar");
-const { RoutineStore, occurrencesForDay, routineMarkerSpan, windowHours } = require("../src/habits");
+const { RoutineStore, occurrencesForDay, windowHours } = require("../src/habits");
 
 const monday = "2026-12-07";
 const tuesday = "2026-12-08";
 const habit = { kind: "habit", name: "Read", weekdays: [0], day: monday, slots: [{ time: null }] };
-const medication = { kind: "medication", name: "Medication", weekdays: [0], day: monday, slots: [{ time: "08:00" }, { time: "20:00" }] };
+const timedHabit = { ...habit, name: "Stretch", slots: [{ time: "08:00" }, { time: "20:00" }] };
+
+function editInputs(habit, changes) {
+  return { name: habit.title, label: habit.label, weekdays: habit.weekdays, slots: habit.slots, ...changes };
+}
 
 function routineFixture() {
   const files = new Map();
   const vault = {
     getFileByPath: (path) => files.get(path),
+    getFiles: () => [...files.keys()].map((path) => ({ path })),
     read: async (file) => file.content,
     async create(path, content) {
       assert.equal(files.has(path), false);
@@ -24,9 +29,9 @@ function routineFixture() {
   return { files, store: new RoutineStore(vault, async () => {}) };
 }
 
-test("schedule revisions preserve historical days and medication slots have distinct identities", async () => {
+test("schedule revisions preserve historical days and habit slots have distinct identities", async () => {
   const { store, files } = routineFixture();
-  await Promise.all([store.add(habit), store.add(medication)]);
+  await Promise.all([store.add(habit), store.add(timedHabit)]);
   assert.deepEqual(await store.forDate("2026-11-30"), []);
   assert.deepEqual(await store.forDate(tuesday), []);
   const entries = await store.forDate(monday);
@@ -38,15 +43,15 @@ test("schedule revisions preserve historical days and medication slots have dist
   assert.equal(occurrencesForDay(routines, [], monday)[0].title, "Read");
   assert.equal(occurrencesForDay(routines, [], tuesday)[0].title, "Read");
   assert.equal(occurrencesForDay(routines, [], "2026-12-14").some(({ title }) => title === "Read"), false);
-  assert.throws(() => store.add({ ...medication, slots: [{ time: "08:00" }, { time: "08:00" }] }), /different time/);
+  assert.throws(() => store.add({ ...timedHabit, slots: [{ time: "08:00" }, { time: "08:00" }] }), /different time/);
   assert.throws(() => store.add({ ...habit, weekdays: [] }), /at least one day/);
 });
 
-test("habits and medication can mix exact times and shared windows without changing their check-in identity", async () => {
+test("habits can mix exact times and shared windows without changing their check-in identity", async () => {
   const { store, files } = routineFixture();
   await Promise.all([
     store.add({ ...habit, name: "Workout", slots: [{ time: "09:00" }] }),
-    store.add({ ...medication, slots: [{ window: "morning" }, { window: "night" }] }),
+    store.add({ ...timedHabit, slots: [{ window: "morning" }, { window: "night" }] }),
   ]);
   const [workout, morning, night] = await store.forDate(monday);
   assert.equal(workout.time, "09:00");
@@ -64,29 +69,7 @@ test("habits and medication can mix exact times and shared windows without chang
   assert.equal(entries[0].time, "09:00");
   assert.deepEqual(next, []);
   assert.equal(JSON.parse(files.get("EventZoid Habits/routines.json").content).routines[1].schedules[0].slots[0].window, "morning");
-  assert.throws(() => store.add({ ...medication, slots: [{ time: null }] }), /exact time or a time window/);
-});
-
-test("Week routine markers share overlap lanes, respect clamped hours, and omit untimed habits", () => {
-  const range = { from: 480, to: 1080 };
-  const exact = routineMarkerSpan({ time: "09:00" }, range, 20);
-  assert.equal(exact.start, 540);
-  assert.deepEqual(routineMarkerSpan({ window: { start: "06:00", end: "10:00" } }, range, 20).start, 480);
-  assert.equal(routineMarkerSpan({ window: { start: "22:00", end: "06:00" } }, range, 20), null);
-  assert.equal(routineMarkerSpan({ time: null }, range, 20), null);
-  const event = { start: 510, end: 600, event: { title: "Meeting" } };
-  const [meeting, routine] = calendar.placeTimed([event, exact]);
-  assert.equal(meeting.lanes, 2);
-  assert.notEqual(meeting.lane, routine.lane);
-});
-
-test("an overnight routine can appear on the next day's visible hours without changing its check-in key", () => {
-  const night = { key: "night-slot", window: { start: "22:00", end: "06:00" } };
-  const early = { from: 0, to: 360 };
-  assert.equal(routineMarkerSpan(night, early, 18), null);
-  assert.deepEqual(routineMarkerSpan(night, early, 18, true), { routine: night, start: 0, end: 18 });
-  assert.equal(routineMarkerSpan(night, { from: 360, to: 720 }, 18, true), null);
-  assert.equal(routineMarkerSpan({ time: "04:00" }, early, 18, true), null);
+  assert.throws(() => store.add({ ...timedHabit, slots: [{ time: null }, { time: "09:00" }] }), /exact time or a time window/);
 });
 
 test("editing an existing untimed habit preserves the selected day's check-in and keeps the earlier schedule", async () => {
@@ -99,9 +82,8 @@ test("editing an existing untimed habit preserves the selected day's check-in an
   await store.setChecked(tuesday, current, checkIn);
   const log = files.get("EventZoid Habits/Logs/2026-12-08.json").content;
 
-  const edit = await store.getTiming(tuesday, current);
-  assert.equal(edit.allowsUntimed, true);
-  await store.setTiming(tuesday, current, edit.slot, { time: "09:00" });
+  const [edit] = await store.listHabits(tuesday);
+  await store.editHabit(tuesday, edit, editInputs(edit, { slots: [{ id: current.slotId, time: "09:00" }] }));
   const [early, edited, next] = (await store.forDates([monday, tuesday, "2026-12-09"])).map(([item]) => item);
   assert.equal(edited.key, current.key);
   assert.equal(edited.checkedAt, checkIn);
@@ -111,21 +93,22 @@ test("editing an existing untimed habit preserves the selected day's check-in an
   assert.equal(early.time, null);
   assert.equal(early.checkedAt, checkIn);
   assert.equal(files.get("EventZoid Habits/Logs/2026-12-08.json").content, log);
-  await assert.rejects(store.setTiming(tuesday, current, edit.slot, { time: "10:00" }), /changed while the editor/);
+  await assert.rejects(store.editHabit(tuesday, edit, editInputs(edit, { slots: [{ id: current.slotId, time: "10:00" }] })), /changed while the editor/);
 });
 
-test("editing one medication slot preserves other slots and respects a later revision", async () => {
+test("editing one habit slot preserves other slots and respects a later revision", async () => {
   const { store } = routineFixture();
-  await store.add({ ...medication, weekdays: [0, 1, 2] });
+  await store.add({ ...timedHabit, weekdays: [0, 1, 2] });
   const [morning, evening] = await store.forDate(monday);
   const checkedAt = "2026-12-09T09:10:00.000Z";
   await store.setChecked(monday, morning, checkedAt);
   await store.setChecked(monday, evening, checkedAt);
-  const { slot, allowsUntimed } = await store.getTiming(monday, morning);
-  assert.equal(allowsUntimed, false);
-  await assert.rejects(store.setTiming(monday, morning, slot, { time: "20:00" }), /different time or window/);
-  await store.setTiming(tuesday, morning, slot, { window: "noon" });
-  await store.setTiming(monday, morning, slot, { window: "morning" });
+  const [previous] = await store.listHabits(monday);
+  const [later] = await store.listHabits(tuesday);
+  const update = (habit, first) => editInputs(habit, { slots: [{ ...first, id: morning.slotId }, habit.slots[1]] });
+  assert.throws(() => store.editHabit(monday, previous, update(previous, { time: "20:00" })), /different time or window/);
+  await store.editHabit(tuesday, later, update(later, { window: "noon" }));
+  await store.editHabit(monday, previous, update(previous, { window: "morning" }));
   const [updated, sibling] = await store.forDate(monday);
   assert.equal(updated.window.id, "morning");
   assert.equal(updated.key, morning.key);
@@ -136,9 +119,129 @@ test("editing one medication slot preserves other slots and respects a later rev
   assert.equal((await store.forDate(tuesday))[0].window.id, "noon");
 });
 
+test("editing a habit updates its label, name, weekdays and timing without changing its check-in identity", async () => {
+  const { store, files } = routineFixture();
+  const wednesday = "2026-12-09";
+  const nextTuesday = "2026-12-15";
+  await store.add({ ...habit, label: "  Study  ", weekdays: [0, 1] });
+  const [occurrence] = await store.forDate(tuesday);
+  assert.equal(occurrence.label, "Study");
+  const checkedAt = "2026-12-08T09:10:00.000Z";
+  await store.setChecked(tuesday, occurrence, checkedAt);
+  const log = files.get("EventZoid Habits/Logs/2026-12-08.json").content;
+  const [later] = await store.listHabits(nextTuesday);
+  const [slot] = later.slots;
+  await store.editHabit(nextTuesday, later, editInputs(later, { slots: [{ ...slot, time: "18:00" }] }));
+
+  assert.deepEqual(await store.forDate(wednesday), []);
+  assert.equal((await store.listHabits(wednesday))[0].id, occurrence.routineId);
+  const [previous] = await store.listHabits(tuesday);
+  const values = { name: " Read a chapter ", label: " Personal   growth ", weekdays: [1, 2], slots: [{ ...slot, time: "09:00" }] };
+  await store.editHabit(tuesday, previous, values);
+  const [[past], [edited], [added], removed, [future]] = await store.forDates([
+    monday, tuesday, wednesday, "2026-12-14", nextTuesday,
+  ]);
+  assert.equal(past.title, "Read a chapter");
+  assert.equal(past.time, null);
+  assert.equal(edited.key, occurrence.key);
+  assert.equal(edited.checkedAt, checkedAt);
+  assert.equal(edited.label, "Personal growth");
+  assert.equal(edited.time, "09:00");
+  assert.equal(added.time, "09:00");
+  assert.deepEqual(removed, []);
+  assert.equal(future.time, "18:00");
+  assert.equal(future.label, "Personal growth");
+  assert.equal(files.get("EventZoid Habits/Logs/2026-12-08.json").content, log);
+  await assert.rejects(store.editHabit(tuesday, previous, values), /changed while the editor/);
+  const [updated] = await store.listHabits(tuesday);
+  await store.editHabit(tuesday, updated, editInputs(updated, { label: "" }));
+  assert.equal((await store.forDate(tuesday))[0].label, "");
+});
+
+test("archiving a habit stops its schedule but keeps past entries, log files and other routines", async () => {
+  const { store, files } = routineFixture();
+  const nextMonday = "2026-12-14";
+  await store.add({ ...habit, weekdays: [0, 1] });
+  await store.add(timedHabit);
+  await store.add({ ...habit, name: "Future habit", day: nextMonday });
+  const [past] = await store.forDate(monday);
+  const [onDeleteDay] = await store.forDate(tuesday);
+  const checkedAt = "2026-12-08T09:10:00.000Z";
+  await store.setChecked(monday, past, checkedAt);
+  await store.setChecked(tuesday, onDeleteDay, checkedAt);
+  const log = files.get("EventZoid Habits/Logs/2026-12-08.json").content;
+  const habits = await store.listHabits(tuesday);
+  assert.deepEqual(habits.map(({ title }) => title), ["Future habit", "Read", "Stretch"]);
+  const [future, existing] = habits;
+  await store.archiveHabit(tuesday, existing);
+  await assert.rejects(store.archiveHabit(tuesday, future), /Delete it instead/);
+  await store.deleteHabit(tuesday, future);
+
+  assert.deepEqual((await store.listHabits(tuesday)).map(({ title }) => title), ["Stretch"]);
+  assert.deepEqual(await store.forDate(tuesday), []);
+  assert.deepEqual((await store.forDate(nextMonday)).map(({ title }) => title), ["Stretch", "Stretch"]);
+  const [historic] = await store.forDate(monday);
+  assert.equal(historic.key, past.key);
+  assert.equal(historic.checkedAt, checkedAt);
+  assert.equal(files.get("EventZoid Habits/Logs/2026-12-08.json").content, log);
+  await assert.rejects(store.archiveHabit(tuesday, existing), /no longer available/);
+  const [archived] = (await store.listHabits(monday)).filter(({ id }) => id === existing.id);
+  await store.deleteHabit(monday, archived);
+  assert.equal((await store.forDate(monday)).some(({ routineId }) => routineId === existing.id), false);
+});
+
+test("deleting a habit removes its definition and every check-in, and leaves other habits alone", async () => {
+  const { store, files } = routineFixture();
+  await store.add({ ...habit, weekdays: [0, 1] });
+  await store.add({ ...timedHabit, weekdays: [0, 1] });
+  const checkedAt = "2026-12-08T09:10:00.000Z";
+  for (const day of [monday, tuesday]) {
+    for (const entry of await store.forDate(day)) await store.setChecked(day, entry, checkedAt);
+  }
+  const [read] = await store.listHabits(tuesday);
+  assert.equal(read.title, "Read");
+  await assert.rejects(store.deleteHabit(tuesday, { ...read, title: "Stale" }), /changed while the editor/);
+
+  const broken = { content: "{" };
+  files.set("EventZoid Habits/Logs/2026-12-09.json", broken);
+  const before = files.get("EventZoid Habits/Logs/2026-12-07.json").content;
+  await assert.rejects(store.deleteHabit(tuesday, read));
+  assert.equal(files.get("EventZoid Habits/Logs/2026-12-07.json").content, before);
+  assert.equal((await store.listHabits(tuesday)).length, 2);
+  files.delete("EventZoid Habits/Logs/2026-12-09.json");
+
+  await store.deleteHabit(tuesday, read);
+  assert.equal([...files.values()].some(({ content }) => content.includes(read.id)), false);
+  for (const day of [monday, tuesday]) {
+    assert.deepEqual((await store.forDate(day)).map((entry) => [entry.title, entry.checkedAt]),
+      [["Stretch", checkedAt], ["Stretch", checkedAt]]);
+  }
+});
+
+test("legacy medication entries and logs stay in storage and are excluded from habit views", async () => {
+  const { store, files } = routineFixture();
+  const legacy = { id: "legacy", kind: "medication", title: "Legacy", schedules: [
+    { effectiveFrom: monday, weekdays: [0], slots: [{ id: "dose", time: "08:00" }] },
+  ] };
+  const checkedAt = "2026-12-07T08:00:00.000Z";
+  const definitions = { content: JSON.stringify({ version: 1, routines: [legacy] }) };
+  const log = { content: JSON.stringify({ version: 1, date: monday, checkIns: [{ routineId: "legacy", slotId: "dose", checkedAt }] }) };
+  const originalLog = log.content;
+  files.set("EventZoid Habits/routines.json", definitions);
+  files.set("EventZoid Habits/Logs/2026-12-07.json", log);
+  assert.deepEqual(await store.forDate(monday), []);
+  assert.throws(() => store.add({ ...habit, kind: "medication" }), /habit/);
+  await store.add(habit);
+  assert.deepEqual((await store.listHabits(monday)).map(({ title }) => title), ["Read"]);
+  const [existing] = await store.listHabits(monday);
+  await store.editHabit(monday, existing, editInputs(existing, { label: "Learning" }));
+  assert.deepEqual(JSON.parse(definitions.content).routines[0], legacy);
+  assert.equal(log.content, originalLog);
+});
+
 test("check-ins store the click time for the selected date, clear independently, and take a fresh timestamp", async () => {
   const { store, files } = routineFixture();
-  await store.add(medication);
+  await store.add(timedHabit);
   const [morning, evening] = await store.forDate(monday);
   const firstClick = "2026-12-09T12:53:11.311Z";
   const secondClick = "2026-12-09T16:05:28.114Z";
@@ -154,18 +257,11 @@ test("check-ins store the click time for the selected date, clear independently,
   assert.equal(log.checkIns.length, 2);
 });
 
-test("inline journal preserves existing notes and writes the managed Bases embed once", () => {
-  const { journalProjection, restoreJournal } = require("../src/journal");
+test("removing the legacy Day Base preserves journal text, line endings, and fenced examples", () => {
+  const { stripDayBaseEmbed } = require("../src/journal");
   const embed = "![[EventZoid Days/Day items.base]]";
   const raw = `---\r\neventzoid-date: 2026-12-07\r\n---\r\n\r\nBefore\r\n\r\n${embed}\r\n\r\nAfter\r\n`;
-  const projection = journalProjection(raw);
-  assert.doesNotMatch(projection.body, /Day items\.base/);
-  assert.match(projection.body, /Before[\s\S]*After/);
-  assert.equal(restoreJournal(projection.body, projection), raw);
-  const changed = restoreJournal(projection.body + "A new entry.\n", projection);
-  assert.equal(changed.split(embed).length, 2);
-  assert.ok(changed.endsWith(`A new entry.\n\n${embed}\n`));
+  assert.equal(stripDayBaseEmbed(raw), raw.replace(`${embed}\r\n`, ""));
   const fenced = `\x60\x60\x60md\n${embed}\n\x60\x60\x60\n`;
-  assert.equal(journalProjection(fenced).hasEmbed, false);
-  assert.equal(journalProjection(fenced).body, fenced);
+  assert.equal(stripDayBaseEmbed(fenced), fenced);
 });

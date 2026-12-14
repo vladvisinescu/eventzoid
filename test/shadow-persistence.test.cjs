@@ -24,7 +24,7 @@ test("loading across a clock gap and saving a setting preserves shadow records a
       constructor() {
         this.app = {
           workspace: { on() {}, onLayoutReady() {}, getLeavesOfType: () => [] },
-          metadataCache: { on() {} }, vault: { on() {} },
+          metadataCache: { on() {} }, vault: { on() {}, getMarkdownFiles: () => [] },
         };
       }
       registerView() {}
@@ -34,10 +34,12 @@ test("loading across a clock gap and saving a setting preserves shadow records a
       async loadData() { return { shadows: structuredClone(records) }; }
       async saveData(data) { this.saved = data; }
     }
-    const dependencies = (name) => name === "obsidian" ? { ItemView: class {}, Plugin } : require(name);
-    new Function("require", "module", "calendar", "google", "scratch", "weather", "day", "habits", "assist", code)(
+    const dependencies = (name) => name === "obsidian" ? { ItemView: class {}, Plugin, addIcon() {} } : require(name);
+    new Function("require", "module", "calendar", "google", "scratch", "weather", "day", "habits", "assist", "hours",
+      "codexSessionsPrototype", "taskCalendars", "pickers", "workspaces", "inbox", code)(
       dependencies, result, calendar, { GoogleCalendar: class {} }, {}, { Weather: class {}, readWeatherLocation: () => null },
-      {}, { RoutineStore: class {} }, { LlamaClient: class {} },
+      {}, { RoutineStore: class {} }, { LlamaClient: class {} }, {}, { registerCodexSessions() {} },
+      require("../src/task-calendars"), {}, { readWorkspaces: () => [], registerWorkspaces() {} }, {},
     );
     const plugin = new result.exports();
     await plugin.onload();

@@ -13,19 +13,33 @@ class TFile {
 }
 class MarkdownView {
   constructor(leaf) { this.app = leaf.app; }
+  async onOpen() {}
+  async setState({ file }) { this.file = this.app.vault.getAbstractFileByPath(file); }
+  async onClose() {}
 }
-const obsidian = () => ({ MarkdownView, TFile });
-new Function("require", "module", "calendar", "habits", "journal", source)(obsidian, day, calendar, habits, journal);
-const { DayView, DAY_KEYS_PROPERTY, ensureDayDashboard } = day.exports;
+const obsidian = () => ({ MarkdownView, TFile, setIcon() {} });
+const taskList = { exports: {} };
+class TaskComposer {
+  park() {}
+  render() {}
+}
+new Function("require", "module", "calendar", "taskComposer", fs.readFileSync(path.join(__dirname, "../src/task-list.js"), "utf8"))(
+  obsidian, taskList, calendar, { TaskComposer },
+);
+new Function("require", "module", "calendar", "habits", "journal", "hours", "pickers", "taskList", source)(
+  obsidian, day, calendar, habits, journal, {}, {}, taskList.exports,
+);
+const { DayView, ensureDayDashboard } = day.exports;
 
-test("existing Day Bases get event-only links without rewriting custom views", async () => {
-  const base = new TFile(journal.DAY_BASE,
-    "filters:\n  and:\n    - 'note[\"eventzoid-date\"] != null && note[\"eventzoid-date\"] == this.note[\"eventzoid-date\"]'\nviews:\n  - name: My view\n");
-  const files = new Map([[base.path, base]]);
+test("Day opens existing journals and creates new ones without a Base", async () => {
+  const embed = "![[EventZoid Days/Day items.base]]";
+  const saved = new TFile("EventZoid Days/2026-12-09.md", `Before\r\n${embed}\r\nAfter\r\n`);
+  const files = new Map([[saved.path, saved]]);
+  let writes = 0;
   const vault = {
     getAbstractFileByPath: (path) => files.get(path),
     read: async (file) => file.data,
-    async process(file, change) { file.data = change(file.data); },
+    async process(file, change) { file.data = change(file.data); writes++; },
     async create(path, data) {
       const file = new TFile(path, data);
       files.set(path, file);
@@ -33,37 +47,199 @@ test("existing Day Bases get event-only links without rewriting custom views", a
     },
   };
   const plugin = { app: { vault }, async ensureNoteFolder() {} };
-  const note = await ensureDayDashboard(plugin, "2026-12-09");
-  assert.match(base.data, /note\["eventzoid-event"\] == null && note\["eventzoid-date"\]/);
-  assert.match(base.data, /name: My view/);
-  assert.ok(note.data.includes(journal.BASE_EMBED));
-  const migrated = base.data;
-  assert.equal(await ensureDayDashboard(plugin, "2026-12-09"), note);
-  assert.equal(base.data, migrated);
+  assert.equal(await ensureDayDashboard(plugin, "2026-12-09"), saved);
+  assert.equal(saved.data, "Before\r\nAfter\r\n");
+  assert.equal(await ensureDayDashboard(plugin, "2026-12-09"), saved);
+  assert.equal(writes, 1);
+  const created = await ensureDayDashboard(plugin, "2026-12-10");
+  assert.equal(created.path, "EventZoid Days/2026-12-10.md");
+  assert.match(created.data, /eventzoid-date: "2026-12-10"/);
+  assert.doesNotMatch(created.data, /\.base/);
+  assert.deepEqual([...files.keys()], [saved.path, created.path]);
 });
 
-test("an open Day updates event-linked notes and ignores an older refresh result", async () => {
-  const file = new TFile("EventZoid Days/2026-12-09.md", "");
-  const properties = { [DAY_KEYS_PROPERTY]: [] };
-  const app = {
-    metadataCache: { getFileCache: () => ({ frontmatter: properties }) },
-    fileManager: { async processFrontMatter(target, change) { assert.equal(target, file); change(properties); } },
+test("Day stacks only all-day events on the selected date and opens their event notes", async () => {
+  const date = "2026-12-10";
+  const source = { id: "holidays", summary: "Holidays", selected: true, backgroundColor: "#22aa77" };
+  const events = [
+    { id: "holiday", summary: "Holiday", start: { date }, end: { date: "2026-12-11" } },
+    { id: "tomorrow", summary: "Tomorrow", start: { date: "2026-12-11" }, end: { date: "2026-12-12" } },
+    { id: "timed", summary: "Meeting", start: { dateTime: `${date}T10:00:00+01:00` }, end: { dateTime: `${date}T11:00:00+01:00` } },
+  ].map((event) => calendar.normalizeGoogleEvent(event, source));
+  const drawn = [];
+  const opened = [];
+  const plugin = {
+    visibleLocalEvents(first, lastExclusive) {
+      return calendar.visibleShadows([{ id: "leave", title: "Leave", start: "2026-12-09", end: date, allDay: true }], first, lastExclusive);
+    },
+    google: { connected: () => true, listCalendars: async () => [source] },
+    async fetchGoogleGroups(first, after, calendars) {
+      assert.equal(calendar.dateKey(first), "2026-12-09");
+      assert.equal(calendar.dateKey(after), "2026-12-12");
+      assert.deepEqual(calendars, [source]);
+      return [{ source, events }];
+    },
+    visibleGoogleEvents: (groups) => groups.flatMap((group) => group.events),
+    eventCard(parent, event, key, click) { drawn.push({ event, key, click }); },
+    async showEventNotes(event, key) { opened.push([event.title, key]); },
   };
-  const pending = [];
-  const plugin = { noteEventKeysForDay: () => new Promise((resolve) => pending.push(resolve)) };
+  const view = new DayView({}, plugin);
+  view.key = view.loadedDay = date;
+  view.allDaySection = { hidden: true };
+  view.allDayStatus = { textContent: "", empty() {} };
+  view.allDayEvents = { empty() { drawn.length = 0; } };
+  await view.reloadGoogle();
+  assert.equal(view.allDaySection.hidden, false);
+  assert.deepEqual(drawn.map(({ event, key }) => [event.title, key]), [["Leave", date], ["Holiday", date]]);
+  assert.equal(drawn[1].event.color, "#22aa77");
+  drawn[1].click();
+  assert.deepEqual(opened, [["Holiday", date]]);
+  plugin.google.connected = () => false;
+  await view.reloadGoogle();
+  assert.deepEqual(drawn.map(({ event }) => event.title), ["Leave"]);
+});
+
+test("Day groups habits by label and keeps unlabeled habits together", () => {
+  const date = "2026-12-10";
+  class Element {
+    constructor(tag, options = {}) { this.tag = tag; this.options = options; this.children = []; }
+    contains() { return false; }
+    empty() { this.children = []; }
+    createEl(tag, options) {
+      const child = new Element(tag, options);
+      this.children.push(child);
+      return child;
+    }
+    createDiv(cls) { return this.createEl("div", { cls }); }
+  }
+  const view = new DayView({}, {});
+  view.contentEl = { ownerDocument: {} };
+  view.routines = new Element("div");
+  view.routineRow = (list, habit, day) => {
+    assert.equal(day, date);
+    list.createEl("div", { text: habit.title });
+  };
+  view.renderRoutines([
+    { title: "Read", label: "Learning", time: "09:00" },
+    { title: "Walk", label: "Health", time: "08:00" },
+    { title: "Glossary", label: " learning ", time: "07:00" },
+    { title: "Plan tomorrow" },
+  ], date);
+  assert.deepEqual(view.routines.children.map(({ children: [heading, list] }) => [
+    heading.options.text, list.children.map((row) => row.options.text),
+  ]), [["Health", ["Walk"]], ["Learning", ["Glossary", "Read"]], ["Unlabeled", ["Plan tomorrow"]]]);
+  view.renderRoutines([{ title: "Plan tomorrow" }], date);
+  assert.equal(view.routines.children[0].options.cls, "eventzoid-habit-list");
+});
+
+test("Day lists timed and all-day tasks below Habits and manages them in place", async () => {
+  class Element {
+    constructor(tag, options = {}) {
+      this.tag = tag;
+      this.options = options;
+      this.children = [];
+      this.events = {};
+      this.ownerDocument = {};
+      this.isConnected = true;
+      this.style = { setProperty() {} };
+    }
+    contains() { return false; }
+    empty() { this.children = []; }
+    addClass() {}
+    querySelector() { return null; }
+    addEventListener(name, callback) { this.events[name] = callback; }
+    createEl(tag, options) {
+      const child = new Element(tag, options);
+      this.children.push(child);
+      return child;
+    }
+    createDiv(cls) { return this.createEl("div", { cls }); }
+    createSpan(options) { return this.createEl("span", options); }
+  }
+  const dayKey = "2026-12-10";
+  const first = calendar.civilDate(dayKey);
+  const after = calendar.addDays(first, 1);
+  const events = calendar.visibleShadows([
+    { id: "timed", title: "Meet Alex", start: dayKey + "T10:00", end: dayKey + "T11:00" },
+    { id: "all-day", title: "Pack bags", allDay: true, start: dayKey, end: dayKey },
+  ], first, after).map((event) => ({ ...event, taskCalendarId: "personal", calendar: "Personal", taskDone: false }));
+  events.find((event) => event.shadowId === "timed").parentTaskId = "all-day";
+  const actions = [];
+  const app = { vault: { on() {} } };
+  const plugin = {
+    visibleLocalEvents: () => events,
+    includeDaySubtasks: (events) => events,
+    visibleGoogleEvents: () => [],
+    async setTaskChecked(id, checked) {
+      actions.push(["complete", id, checked]);
+      events.find((event) => event.shadowId === id).taskDone = checked;
+    },
+    eventEditorFor: () => ({
+      editEvent: () => actions.push(["new"]),
+      chooseScope: (event, action) => actions.push([action, event.title]),
+    }),
+    eventCard(row, event) { return row.createEl("button", { text: event.title }); },
+  };
   const view = new DayView({ app }, plugin);
-  view.status = { textContent: "" };
-  view.file = file;
-  view.key = view.loadedDay = "2026-12-09";
-  const old = view.refreshEventKeys();
-  const recent = view.refreshEventKeys();
-  pending[1](["series-note"]);
-  await recent;
-  pending[0]([]);
-  await old;
-  assert.deepEqual(properties[DAY_KEYS_PROPERTY], ["series-note"]);
-  const removed = view.refreshEventKeys();
-  pending[2]([]);
-  await removed;
-  assert.deepEqual(properties[DAY_KEYS_PROPERTY], []);
+  view.contentEl = new Element("div");
+  view.registerEvent = () => {};
+  await view.onOpen();
+  view.loadedDay = view.key = dayKey;
+  view.renderAllDayEvents();
+  const sections = view.sections.children.map(({ options }) => options.attr["aria-label"]);
+  assert.deepEqual(sections, ["Daily notes", "All-day events", "Habits", "Tasks"]);
+  assert.equal(view.sections.children[0].children.some(({ tag }) => tag === "h3"), false);
+  assert.equal(view.allDaySection.hidden, true);
+  const firstNode = view.taskList.children[0];
+  const [firstTask, branch] = firstNode.children;
+  const [secondTask] = branch.children[0].children;
+  assert.equal(firstTask.children[1].children[0].options.text, "Pack bags");
+  assert.equal(secondTask.children[1].children[0].options.text, "Meet Alex");
+  assert.equal(secondTask.children.length, 2);
+  const [leading, surface] = secondTask.children;
+  const [addSubtask, editTask] = surface.children[1].children;
+  assert.equal(addSubtask.options.attr["aria-label"], "Add sub-task to Meet Alex");
+  assert.equal(editTask.options.attr["aria-label"], "Edit task Meet Alex");
+  const [check] = leading.children;
+  check.checked = true;
+  await check.events.change();
+  assert.equal(view.taskList.children[0].children[1].children[0].children[0].children[0].children[0].checked, true);
+  editTask.events.click();
+  const taskToolbar = view.sections.children.at(-1).children[0];
+  taskToolbar.children[1].events.click();
+  assert.deepEqual(actions, [["complete", "timed", true], ["edit", "Meet Alex"], ["new"]]);
+  view.taskRows.collapsedTasks.add(events.find((event) => event.shadowId === "all-day").noteKey);
+  view.renderAllDayEvents();
+  const [collapsed] = view.taskList.children;
+  assert.equal(collapsed.children.length, 1);
+  assert.equal(collapsed.children[0].children[0].children[1].options.text, "1");
+  assert.equal(collapsed.children[0].children[1].children[0].options.text, "Pack bags");
+});
+
+test("Day notifies Week after loading another date and clearing the date on close", async () => {
+  const files = new Map();
+  const vault = {
+    getAbstractFileByPath: (path) => files.get(path),
+    read: async (file) => file.data,
+    async create(path, data) {
+      const file = new TFile(path, data);
+      files.set(path, file);
+      return file;
+    },
+  };
+  const updates = [];
+  const app = { vault };
+  const view = new DayView({ app }, {
+    app,
+    async ensureNoteFolder() {},
+    refreshDayHighlights: () => updates.push(view.loadedDay),
+  });
+  const element = { empty() {}, setText() {} };
+  view.sections = view.newButton = view.allDaySection = {};
+  view.allDayStatus = view.routines = view.routineStatus = view.heading = view.status = element;
+  view.renderAllDayEvents = view.reloadGoogle = view.refreshRoutines = () => {};
+  await view.setState({ day: "2026-12-10" });
+  await view.setState({ day: "2026-12-11" });
+  await view.onClose();
+  assert.deepEqual(updates, ["2026-12-10", "2026-12-11", null]);
 });

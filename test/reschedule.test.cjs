@@ -1,0 +1,376 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const fs = require("node:fs");
+const path = require("node:path");
+const calendar = require("../src/calendar");
+const habits = require("../src/habits");
+
+class Element {
+  constructor(tag = "div", options = {}) {
+    this.tag = tag;
+    this.options = options;
+    this.children = [];
+    this.listeners = new Map();
+    this.style = {};
+    this.isConnected = true;
+    const flags = new Set();
+    this.classList = { add: (value) => flags.add(value), remove: (value) => flags.delete(value), contains: (value) => flags.has(value) };
+  }
+  createEl(tag, options) {
+    const child = new Element(tag, options);
+    child.parent = this;
+    child.ownerDocument = this.ownerDocument;
+    this.children.push(child);
+    return child;
+  }
+  createDiv(options) { return this.createEl("div", options); }
+  createSpan(options) { return this.createEl("span", options); }
+  get parentElement() { return this.parent; }
+  empty() { this.children = []; }
+  toggleClass() {}
+  addClass(name) { this.classList.add(name); }
+  focus() {}
+  setPointerCapture() {}
+  hasPointerCapture() { return true; }
+  releasePointerCapture() {}
+  setText(text) { this.textContent = text; }
+  addEventListener(name, listener) { this.listeners.set(name, listener); }
+  dispatch(name, data = {}) { return this.listeners.get(name)?.({ preventDefault() {}, stopPropagation() {}, ...data }); }
+  getBoundingClientRect() { return { top: 0, height: 1440 }; }
+  showModal() { this.open = true; }
+  close() { this.open = false; this.dispatch("close"); }
+  remove() {
+    if (!this.parent) return;
+    this.parent.children.splice(this.parent.children.indexOf(this), 1);
+    this.parent = null;
+  }
+}
+
+function fixture() {
+  const code = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
+  const module = { exports: {} };
+  const requireMock = (name) => name === "obsidian" ? {
+    ItemView: class { constructor() { this.contentEl = new Element(); } }, Plugin: class {}, Notice: class {}, setIcon() {},
+  } : require(name);
+  const pickers = { exports: {} };
+  new Function("require", "module", "calendar", fs.readFileSync(path.join(__dirname, "../src/pickers.js"), "utf8"))(
+    requireMock, pickers, calendar,
+  );
+  const Week = new Function("require", "module", "calendar", "day", "google", "scratch", "weather", "habits", "assist", "hours", "eventLinksPrototype",
+    "pickers", "inbox",
+    code + "\nreturn EventZoidView;")(requireMock, module, calendar, {}, {}, {}, {}, habits, {}, {
+      dropdown: (parent) => parent.createEl("select"),
+    }, { EventLinksPrototype: class {} }, pickers.exports, {});
+  const plugin = new module.exports();
+  plugin.notesForCard = () => [];
+  const week = new Week({}, plugin);
+  week.week = calendar.civilDate("2026-12-07");
+  week.timeRange = { from: 0, to: 1440 };
+  week.columns = Array.from({ length: 7 }, () => ({ timed: new Element() }));
+  plugin.weekViews = () => [week];
+  return { plugin, week };
+}
+
+test("Week lists habit slots by scheduled day and time with their check-in status", () => {
+  const { plugin, week } = fixture();
+  const row = week.habitRow = new Element();
+  const window = { label: "Night", start: "22:00", end: "06:00" };
+  week.timeRange = { from: 480, to: 1080 };
+  week.weekRoutines = [[
+    { kind: "habit", key: "night-slot", title: "Walk", window },
+    { kind: "habit", title: "Read", time: "09:00" },
+    { kind: "habit", key: "morning-slot", title: "Walk", time: "07:00", checkedAt: "2026-12-07T06:00:00Z" },
+  ], [{ kind: "habit", key: "evening-slot", title: "Walk", time: "20:00" }]];
+  plugin.weekHabitPlacement = "header";
+  const days = week.routineDays();
+  assert.equal(days.length, 7);
+  assert.equal(days[0], "2026-12-07");
+
+  week.renderHabitRow();
+  const [label, early, habit, night, next] = row.children;
+  assert.equal(label.options.text, "Habits");
+  assert.equal(row.hidden, false);
+  assert.deepEqual([early, habit, night, next].map(({ children }) => children.slice(1).map(({ options }) => options.text)),
+    [["Walk", "07:00"], ["Read", "09:00"], ["Walk", "Night"], ["Walk", "20:00"]]);
+  assert.deepEqual([early, habit, night, next].map(({ style }) => [style.gridColumn, style.gridRow]),
+    [["2", "1"], ["2", "2"], ["2", "3"], ["3", "1"]]);
+  assert.match(early.options.attr.title, /Checked in$/);
+  assert.match(night.options.attr.title, /22:00–06:00 next day/);
+  assert.equal(habit.tag, "div");
+  week.weekRoutines[0].push({ kind: "habit", title: "Anytime habit", time: null });
+  plugin.weekHabitPlacement = "inline";
+  week.renderHabitRow();
+  assert.deepEqual(row.children.slice(1).map(({ children }) => children[1].options.text), ["Anytime habit"]);
+  plugin.weekHabitPlacement = "hidden";
+  week.renderHabitRow();
+  assert.equal(row.hidden, true);
+  assert.equal(row.children.length, 0);
+});
+
+test("Week places inline habit chips over event spans without changing their lanes", () => {
+  const { week } = fixture();
+  const { timed } = week.columns[0];
+  week.timeRange = { from: 480, to: 1080 };
+  const entries = [
+    { title: "Fresh air", window: { label: "Morning", start: "06:00", end: "12:00" } },
+    { title: "Read", time: "09:00" },
+    { title: "Stretch", time: "09:00" },
+    { title: "Walk", time: "15:00" },
+    { title: "Evening", time: "17:59" },
+    { title: "Outside hours", time: "06:00" },
+    { title: "Early window", window: { label: "Early", start: "06:00", end: "08:00" } },
+    { title: "Any time" },
+  ];
+  const eventSpans = calendar.placeTimed([
+    { event: { source: "google" }, start: 540, end: 555 },
+    { event: { source: "shadow" }, start: 540, end: 600 },
+  ]);
+  const original = structuredClone(eventSpans);
+  week.renderInlineHabits(timed, entries, eventSpans, 1);
+  assert.deepEqual(eventSpans, original);
+  assert.deepEqual(timed.children.map(({ children, style }) =>
+    [children[1].options.text, style.top, style.left, style.width]), [
+    ["Fresh air", "0px", "calc(0% + 3px)", "calc(100% - 6px)"],
+    ["Read", "70px", "calc(12.5% + 3px)", "calc(37.5% - 6px)"],
+    ["Stretch", "70px", "calc(62.5% + 3px)", "calc(37.5% - 6px)"],
+    ["Walk", "420px", "calc(0% + 3px)", "calc(100% - 6px)"],
+    ["Evening", "582px", "calc(0% + 3px)", "calc(100% - 6px)"],
+  ]);
+});
+
+test("Week dims only ended events when dimming is enabled", () => {
+  const { plugin, week } = fixture();
+  week.columns = [];
+  const card = () => ({
+    dimmed: null,
+    toggleClass(name, on) { assert.equal(name, "is-past"); this.dimmed = on; },
+  });
+  const ended = card();
+  const ongoing = card();
+  week.timedEventCards.set(ended, Date.parse("2026-12-11T09:30:00+01:00"));
+  week.timedEventCards.set(ongoing, Date.parse("2026-12-11T10:30:00+01:00"));
+  const now = new Date("2026-12-11T09:30:00+01:00");
+  plugin.dimPastWeekEvents = false;
+  week.updateToday(now);
+  assert.deepEqual([ended.dimmed, ongoing.dimmed], [false, false]);
+  plugin.dimPastWeekEvents = true;
+  week.updateToday(now);
+  assert.deepEqual([ended.dimmed, ongoing.dimmed], [true, false]);
+  week.updateToday(new Date("2026-12-11T10:30:00+01:00"));
+  assert.deepEqual([ended.dimmed, ongoing.dimmed], [true, true]);
+});
+
+test("Week updates the highlighted date from open Day dashboards", () => {
+  const { plugin, week } = fixture();
+  const day = { loadedDay: "2026-12-10" };
+  plugin.dayViews = () => [day];
+  week.dateLabels = week.routineDays().map(() => {
+    const descriptions = new Map();
+    const button = {
+      setAttribute: (name, value) => descriptions.set(name, value),
+      removeAttribute: (name) => descriptions.delete(name),
+    };
+    return {
+      descriptions,
+      selected: false,
+      querySelector: () => button,
+      toggleClass(name, selected) { assert.equal(name, "is-open-in-day"); this.selected = selected; },
+    };
+  });
+  const highlightedDates = () => week.dateLabels.flatMap(({ selected }, index) =>
+    selected ? [week.routineDays()[index]] : []);
+
+  plugin.refreshDayHighlights();
+  assert.deepEqual(highlightedDates(), ["2026-12-10"]);
+  assert.equal(week.dateLabels[3].descriptions.get("aria-description"), "Open in the Day dashboard");
+  day.loadedDay = "2026-12-11";
+  plugin.refreshDayHighlights();
+  assert.deepEqual(highlightedDates(), ["2026-12-11"]);
+  assert.equal(week.dateLabels[3].descriptions.size, 0);
+  day.loadedDay = null;
+  plugin.refreshDayHighlights();
+  assert.deepEqual(highlightedDates(), []);
+});
+
+test("double-clicking a visible Week slot prefills the creation form at that date and time", async () => {
+  const { plugin, week } = fixture();
+  plugin.taskStore = { calendars: [{ id: "personal", name: "Personal" }] };
+  plugin.schedule = calendar.readSchedule({ visible: { mode: "custom", start: "06:00", end: "24:00" } });
+  week.render = () => { week.timeRange = calendar.visibleTimeRange(plugin.schedule); };
+  week.addAssist = week.reloadRoutines = week.reloadGoogle = week.reloadWeather = week.registerEvent = () => {};
+  week.app = { vault: { on() {} } };
+  week.contentEl.ownerDocument = { defaultView: { ResizeObserver: class { observe() {} }, setInterval() {} } };
+  await week.onOpen();
+  const { timed } = week.columns[4];
+  const bounds = { top: 122.25, height: 755 };
+  timed.getBoundingClientRect = () => bounds;
+  const { from, to } = week.timeRange;
+  const dateFields = (form) => form.children.find(({ options }) => options === "eventzoid-form-dates")
+    .children.map(({ children }) => children[1].children[0]);
+  const dateValues = (form) => dateFields(form).map(({ value }) => value);
+  const openSlot = (minute) => {
+    const clientY = Math.round(bounds.top + bounds.height * (minute - from) / (to - from));
+    timed.dispatch("dblclick", { target: timed, clientY });
+    return dateValues(week.dialog.children.find(({ tag }) => tag === "form"));
+  };
+
+  assert.deepEqual(openSlot(10 * 60), ["2026-12-11", "10:00", "2026-12-11", "10:30"]);
+  plugin.schedule.defaultEventDuration = 15;
+  assert.deepEqual(openSlot(10 * 60 + 37), ["2026-12-11", "10:30", "2026-12-11", "10:45"]);
+  plugin.schedule.defaultEventDuration = 60;
+  assert.deepEqual(openSlot(23 * 60 + 55), ["2026-12-11", "23:45", "2026-12-12", "00:45"]);
+  assert.deepEqual(openSlot(to - 0.1), ["2026-12-11", "23:45", "2026-12-12", "00:45"]);
+
+  plugin.schedule.defaultEventDuration = 15;
+  const newForm = new Element("form");
+  plugin.eventEditorFor(week).eventFields(newForm);
+  const [startDate] = dateValues(newForm);
+  assert.deepEqual(dateValues(newForm), [startDate, "09:00", startDate, "09:15"]);
+  const editForm = new Element("form");
+  plugin.eventEditorFor(week).eventFields(editForm, { start: "2026-12-11T13:00", end: "2026-12-11T14:30" });
+  assert.deepEqual(dateValues(editForm), ["2026-12-11", "13:00", "2026-12-11", "14:30"]);
+
+  plugin.schedule.defaultEventDuration = 30;
+  const [, startTime] = dateFields(editForm);
+  startTime.value = "23:45";
+  startTime.dispatch("change");
+  assert.deepEqual(dateValues(editForm), ["2026-12-11", "23:45", "2026-12-12", "00:15"]);
+});
+
+test("dragging a timed card on the Week grid previews a snapped move and saves only after confirmation", async () => {
+  const { plugin, week } = fixture();
+  const { timed: element } = week.columns[4];
+  const { timed: saturday } = week.columns[5];
+  week.registerRescheduleDrop(element, 4, false);
+  week.registerRescheduleDrop(saturday, 5, false);
+  const event = { source: "shadow", ...calendar.readShadowFields({ title: "Focus", start: "2026-12-10T09:00", end: "2026-12-10T10:00" }) };
+  const card = plugin.eventCard(new Element(), event, "2026-12-10", () => {}, 60, { start: 540, minuteHeight: 1 });
+  const calls = [];
+  plugin.saveShadow = async (...args) => { calls.push(args); };
+  assert.equal(card.draggable, true);
+  card.dispatch("dragstart", { clientY: 15, dataTransfer: { setData() {} } });
+  element.dispatch("dragover", { clientY: 1425, dataTransfer: {} });
+  assert.equal(element.children[0].children[0].options.text, "23:30–00:30");
+  assert.equal(saturday.children[0].style.top, "0%");
+  assert.equal(saturday.children[0].style.height, element.children[0].style.height);
+  element.dispatch("dragover", { clientY: 638, dataTransfer: {} });
+  assert.equal(element.children[0].children[0].options.text, "10:30–11:30");
+  assert.equal(saturday.children.length, 0);
+  saturday.dispatch("dragover", { clientY: 663, dataTransfer: {} });
+  assert.equal(element.children.length, 0);
+  assert.equal(saturday.children[0].children[0].options.text, "10:45–11:45");
+  saturday.dispatch("dragleave");
+  assert.equal(saturday.children.length, 0);
+  element.dispatch("dragover", { clientY: 663, dataTransfer: {} });
+  assert.equal(element.classList.contains("is-eventzoid-drop-target"), true);
+  const [slot] = element.children;
+  assert.equal(slot.options.cls, "eventzoid-drop-slot");
+  assert.equal(slot.style.top, `${645 * 100 / 1440}%`);
+  assert.equal(slot.style.height, `${60 * 100 / 1440}%`);
+  assert.equal(slot.children[0].options.text, "10:45–11:45");
+  assert.equal(plugin.reschedulePreview, undefined);
+  element.dispatch("drop", { clientY: 663 });
+  assert.equal(element.children.length, 0);
+  assert.equal(element.classList.contains("is-eventzoid-drop-target"), false);
+  assert.equal(calls.length, 0);
+  const dialog = week.contentEl.children[0];
+  const form = dialog.children.find((child) => child.tag === "form");
+  assert.equal(plugin.reschedulePreview.next.start, "2026-12-11T10:45");
+  assert.equal(plugin.previewEvents([event], false)[0].isReschedulePreview, true);
+  assert.equal(dialog.open, true);
+  await form.dispatch("submit");
+  assert.equal(calls[0][1], "series");
+  assert.equal(calls[0][2].end, "2026-12-11T11:45");
+  assert.equal(dialog.open, false);
+  assert.equal(plugin.reschedulePreview, null);
+});
+
+test("dragging a recurring all-day card from Day onto a Week heading moves just that date", async () => {
+  const { plugin, week } = fixture();
+  const header = new Element();
+  week.registerRescheduleDrop(header, 5, true);
+  const event = {
+    ...calendar.readShadowFields({ title: "Leave", start: "2026-12-10", end: "2026-12-11", allDay: true }),
+    source: "shadow", series: true, occurrence: "2026-12-10", noteKey: '["shadow","leave","2026-12-10"]',
+  };
+  plugin.shadows = [];
+  const card = plugin.eventCard(new Element(), event, "2026-12-11", () => {});
+  const calls = [];
+  plugin.saveShadow = async (...args) => { calls.push(args); };
+  card.dispatch("dragstart", { dataTransfer: { setData() {} } });
+  header.dispatch("dragover", { dataTransfer: {} });
+  assert.equal(header.children[0].options.text, "Leave");
+  assert.equal(header.children[0].options.cls, "eventzoid-pending-day");
+  card.dispatch("dragend");
+  assert.equal(header.children.length, 0);
+  assert.equal(header.classList.contains("is-eventzoid-drop-target"), false);
+  card.dispatch("dragstart", { dataTransfer: { setData() {} } });
+  header.dispatch("drop");
+  const form = week.contentEl.children[0].children.find((child) => child.tag === "form");
+  assert.equal(plugin.reschedulePreview.dropDay, "2026-12-12");
+  assert.equal(plugin.reschedulePreview.next.start, "2026-12-11");
+  await form.dispatch("submit");
+  assert.equal(calls[0][1], "occurrence");
+  assert.equal(calls[0][0].occurrence, "2026-12-10");
+  assert.equal(calls[0][2].start, "2026-12-11");
+  assert.equal(calls[0][2].end, "2026-12-12");
+});
+
+test("whole local series updates one guarded master and Escape discards its pending preview", async () => {
+  const { plugin, week } = fixture();
+  const master = { id: "series", title: "Focus", start: "2026-12-03T09:00", end: "2026-12-03T10:00",
+    repeat: { type: "weekly", weekdays: [4], until: "2026-12-31" }, exceptions: {} };
+  const day = calendar.civilDate("2026-12-10");
+  const [event] = calendar.visibleShadows([master], day, calendar.addDays(day, 1));
+  const next = calendar.moveEventToDay(event, "2026-12-10", "2026-12-11", 600);
+  plugin.shadows = [master];
+  let writes = 0;
+  plugin.queueSave = async (change) => {
+    const state = { shadows: structuredClone(plugin.shadows) };
+    change(state);
+    plugin.shadows = state.shadows;
+    writes++;
+  };
+  const open = () => {
+    plugin.openRescheduleDialog(week.contentEl, event, next, { position: { x: 1, y: 1 } });
+    return plugin.rescheduleDialog;
+  };
+  let dialog = open();
+  assert.equal(plugin.reschedulePreview.next.start, "2026-12-11T10:00");
+  dialog.dispatch("keydown", { key: "Escape" });
+  assert.equal(plugin.reschedulePreview, null);
+  assert.equal(writes, 0);
+  dialog = open();
+  const form = dialog.children.find((child) => child.tag === "form");
+  const all = form.children.at(-1).children.find((child) => child.options.text === "All events in series");
+  assert.equal(all.disabled, false);
+  await all.dispatch("click");
+  assert.equal(writes, 1);
+  assert.equal(plugin.shadows[0].start, "2026-12-04T10:00");
+  assert.equal(plugin.shadows[0].end, "2026-12-04T11:00");
+  assert.equal(plugin.shadows[0].repeat.until, "2027-01-01");
+  assert.deepEqual(plugin.shadows[0].repeat.weekdays, [5]);
+  assert.deepEqual(plugin.shadows[0].exceptions, {});
+  plugin.shadows = [{ ...master, exceptions: { "2026-12-10": null } }];
+  assert.match(plugin.shadowSeriesChange(event, next).reason, /skipped/);
+  plugin.shadows = [master];
+  plugin.notes = new Map([["a", { eventKey: event.noteKey }]]);
+  assert.match(plugin.shadowSeriesChange(event, next).reason, /notes/);
+  const extended = calendar.resizeTimedEvent(event, "end", 15);
+  assert.equal(plugin.shadowSeriesChange(event, extended).anchorsChange, false);
+});
+
+test("resizing either edge preserves the other and enforces a 15-minute minimum", () => {
+  const event = { source: "shadow", ...calendar.readShadowFields({
+    title: "Focus", start: "2026-12-10T09:00", end: "2026-12-10T10:00",
+  }) };
+  const top = calendar.resizeTimedEvent(event, "start", 18);
+  assert.equal(top.start, "2026-12-10T09:15");
+  assert.equal(top.end, "2026-12-10T10:00");
+  const bottom = calendar.resizeTimedEvent(event, "end", 29);
+  assert.equal(bottom.start, "2026-12-10T09:00");
+  assert.equal(bottom.end, "2026-12-10T10:30");
+  assert.equal(calendar.resizeTimedEvent(event, "start", 51).start, "2026-12-10T09:45");
+  assert.equal(calendar.resizeTimedEvent(event, "start", 55), null);
+  assert.equal(calendar.resizeTimedEvent(event, "end", -55), null);
+});

@@ -32,26 +32,48 @@ function logPath(day) {
   return LOGS_FOLDER + "/" + day + ".json";
 }
 
-function routineInput({ name, kind, day, weekdays, slots }) {
+function routineTitle(name) {
   const title = name.trim();
   if (!title) throw new Error("Enter a routine name.");
-  if (!["habit", "medication"].includes(kind) || !civilDate(day)) {
-    throw new Error("Choose a routine type and a valid start date.");
-  }
+  return title;
+}
+
+function routineWeekdays(weekdays) {
   const days = [...new Set(weekdays)].filter((weekday) => Number.isInteger(weekday) && weekday >= 0 && weekday < 7)
     .sort((a, b) => a - b);
   if (!days.length) throw new Error("Choose at least one day.");
+  return days;
+}
+
+function habitLabel(value) {
+  return typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+}
+
+function groupHabitsByLabel(entries) {
+  const groups = new Map();
+  for (const entry of entries) {
+    const label = habitLabel(entry.label);
+    const key = label.toLowerCase();
+    if (!groups.has(key)) groups.set(key, { label, entries: [] });
+    groups.get(key).entries.push(entry);
+  }
+  return [...groups.values()].sort((a, b) => Number(!a.label) - Number(!b.label) || a.label.localeCompare(b.label));
+}
+
+function routineInput({ name, label, kind = "habit", day, weekdays, slots }) {
+  const title = routineTitle(name);
+  if (kind !== "habit" || !civilDate(day)) throw new Error("Choose a valid habit start date.");
   return {
-    id: randomUUID(), title, kind,
-    schedules: [{ effectiveFrom: day, weekdays: days, slots: routineSlots(kind, slots) }],
+    id: randomUUID(), title, kind, label: habitLabel(label),
+    schedules: [{ effectiveFrom: day, weekdays: routineWeekdays(weekdays), slots: routineSlots(slots) }],
   };
 }
 
-function routineSlots(kind, slots) {
+function routineSlots(slots) {
   if (!slots.length) throw new Error("Add at least one time slot.");
   const seen = new Set();
   return slots.map(({ id = randomUUID(), time, window }) => {
-    if (time === null && !window && kind === "habit" && slots.length === 1) return { id, time };
+    if (time === null && !window && slots.length === 1) return { id, time };
     const exact = !window && Number.isFinite(minutesOfDay(time));
     const named = time == null && DEFAULT_WINDOWS.some((preset) => preset.id === window);
     if (!exact && !named) throw new Error("Choose an exact time or a time window for each slot.");
@@ -63,19 +85,48 @@ function routineSlots(kind, slots) {
 }
 
 function activeSchedule(routine, day) {
+  if (routine.endsBefore && day >= routine.endsBefore) return null;
   return routine.schedules.reduce((active, revision) =>
     revision.effectiveFrom <= day && (!active || active.effectiveFrom < revision.effectiveFrom) ? revision : active, null);
 }
 
-function existingTiming(routines, day, { routineId, slotId }) {
-  const date = civilDate(day);
-  const routine = routines.find(({ id }) => id === routineId);
-  const schedule = routine && activeSchedule(routine, day);
-  const slot = schedule?.slots.find(({ id }) => id === slotId);
-  if (!date || !slot || !schedule.weekdays.includes((date.getDay() + 6) % 7)) {
-    throw new Error("This routine slot is no longer scheduled for this date.");
+function editableHabit(routine, day) {
+  if (routine?.kind !== "habit") return null;
+  const schedule = activeSchedule(routine, day) ?? routine.schedules.reduce((first, revision) =>
+    !first || revision.effectiveFrom < first.effectiveFrom ? revision : first, null);
+  if (!schedule) return null;
+  const effectiveFrom = day < schedule.effectiveFrom ? schedule.effectiveFrom : day;
+  if (routine.endsBefore && effectiveFrom >= routine.endsBefore) return null;
+  return { schedule, effectiveFrom };
+}
+
+function currentHabit(data, day, previous) {
+  const routine = data.routines.find(({ id }) => id === previous.id);
+  const state = editableHabit(routine, day);
+  if (!state) throw new Error("This habit is no longer available.");
+  const { schedule, effectiveFrom } = state;
+  if (routine.title !== previous.title || habitLabel(routine.label) !== previous.label || effectiveFrom !== previous.effectiveFrom ||
+    !sameWeekdays(schedule.weekdays, previous.weekdays) || !sameSlots(schedule.slots, previous.slots)) {
+    throw new Error("This habit changed while the editor was open. Reopen it to see the current settings.");
   }
-  return { routine, schedule, slot };
+  return { routine, schedule, effectiveFrom };
+}
+
+function sameWeekdays(a, b) {
+  return a.length === b.length && a.every((weekday) => b.includes(weekday));
+}
+
+function sameSlots(a, b) {
+  return a.length === b.length && a.every((slot, index) => {
+    const previous = b[index];
+    return slot.id === previous.id && slot.time === previous.time && slot.window === previous.window;
+  });
+}
+
+function withSchedule(routine, schedule, day, changes) {
+  const schedules = routine.schedules.filter(({ effectiveFrom }) => effectiveFrom !== day);
+  schedules.push({ ...schedule, ...changes, effectiveFrom: day });
+  return { ...routine, schedules };
 }
 
 function occurrenceKey(routineId, slotId) {
@@ -89,12 +140,14 @@ function occurrencesForDay(routines, checkIns, day, windows = DEFAULT_WINDOWS) {
   const timestamps = new Map(checkIns.map(({ routineId, slotId, checkedAt }) =>
     [occurrenceKey(routineId, slotId), checkedAt]));
   return routines.flatMap((routine) => {
+    if (routine.kind !== "habit") return [];
     const schedule = activeSchedule(routine, day);
     if (!schedule?.weekdays.includes(weekday)) return [];
     return schedule.slots.map(({ id, time, window }) => {
       const key = occurrenceKey(routine.id, id);
       return {
-        key, routineId: routine.id, slotId: id, title: routine.title, kind: routine.kind, time: time ?? null,
+        key, routineId: routine.id, slotId: id, title: routine.title, kind: routine.kind,
+        label: habitLabel(routine.label), time: time ?? null,
         window: windows.find((preset) => preset.id === window) ?? null,
         checkedAt: timestamps.get(key) ?? null,
       };
@@ -105,19 +158,6 @@ function occurrencesForDay(routines, checkIns, day, windows = DEFAULT_WINDOWS) {
 function routineMinute(entry) {
   const timing = entry.time ?? entry.window?.start;
   return timing == null ? Infinity : minutesOfDay(timing);
-}
-
-function routineMarkerSpan(entry, { from, to }, duration, continuation = false) {
-  const minute = routineMinute(entry);
-  const windowEnd = entry.window ? minutesOfDay(entry.window.end) : 0;
-  if (continuation) {
-    const end = Math.min(to, windowEnd, from + duration);
-    return entry.window && windowEnd < minute && end > from ? { routine: entry, start: from, end } : null;
-  }
-  const visibleEnd = entry.window && windowEnd > minute ? Math.min(to, windowEnd) : to;
-  const start = entry.window ? Math.max(from, minute) : minute;
-  if (!(start >= from && start < visibleEnd)) return null;
-  return { routine: entry, start, end: Math.min(visibleEnd, start + duration) };
 }
 
 function parseDocument(raw, base, list) {
@@ -158,14 +198,17 @@ class RoutineStore {
     return readWindows(windows);
   }
 
-  async getTiming(day, occurrence) {
+  async listHabits(day) {
+    if (!civilDate(day)) throw new Error("Choose a valid date.");
     await this.writes;
-    const { routines, windows } = await this.read(ROUTINES_PATH, EMPTY_ROUTINES, "routines");
-    const { routine, schedule, slot } = existingTiming(routines, day, occurrence);
-    return {
-      title: routine.title, slot, windows: readWindows(windows),
-      allowsUntimed: routine.kind === "habit" && schedule.slots.length === 1,
-    };
+    const { routines } = await this.read(ROUTINES_PATH, EMPTY_ROUTINES, "routines");
+    return routines.flatMap((routine) => {
+      const state = editableHabit(routine, day);
+      if (!state) return [];
+      const { schedule, effectiveFrom } = state;
+      return [{ id: routine.id, title: routine.title, label: habitLabel(routine.label),
+        weekdays: schedule.weekdays, slots: schedule.slots, effectiveFrom }];
+    }).sort((a, b) => a.title.localeCompare(b.title));
   }
 
   async read(path, base, list) {
@@ -204,22 +247,60 @@ class RoutineStore {
       "routines", (data) => ({ ...data, routines: [...data.routines, routine] })));
   }
 
-  setTiming(day, occurrence, previous, timing) {
+  updateHabit(day, previous, change) {
+    if (!civilDate(day)) throw new Error("Choose a valid date.");
     return this.queue(async () => {
       const saved = await this.update(ROUTINES_PATH, HABITS_FOLDER, EMPTY_ROUTINES, "routines", (data) => {
-        const { routine, schedule, slot } = existingTiming(data.routines, day, occurrence);
-        if (slot.time !== previous.time || slot.window !== previous.window) {
-          throw new Error("This slot changed while the editor was open. Reopen it to see the current timing.");
-        }
-        if (slot.time === timing.time && slot.window === timing.window) return data;
-        const slots = routineSlots(routine.kind, schedule.slots.map((item) =>
-          item.id === slot.id ? { ...timing, id: slot.id } : item));
-        const schedules = routine.schedules.filter(({ effectiveFrom }) => effectiveFrom !== day);
-        schedules.push({ ...schedule, effectiveFrom: day, slots });
-        const routines = data.routines.map((item) => item.id === routine.id ? { ...item, schedules } : item);
-        return { ...data, routines };
+        const { routine, schedule, effectiveFrom } = currentHabit(data, day, previous);
+        const next = change(routine, schedule, effectiveFrom);
+        return { ...data, routines: data.routines.map((item) => item === routine ? next : item) };
       }, false);
-      if (!saved) throw new Error("This routine is no longer available.");
+      if (!saved) throw new Error("This habit is no longer available.");
+    });
+  }
+
+  editHabit(day, previous, { name, label, weekdays, slots }) {
+    const title = routineTitle(name);
+    const days = routineWeekdays(weekdays);
+    const timings = routineSlots(slots);
+    return this.updateHabit(day, previous, (routine, schedule, effectiveFrom) => {
+      const edited = { ...routine, title, label: habitLabel(label) };
+      return sameWeekdays(days, schedule.weekdays) && sameSlots(timings, schedule.slots) ? edited :
+        withSchedule(edited, schedule, effectiveFrom, { weekdays: days, slots: timings });
+    });
+  }
+
+  archiveHabit(day, previous) {
+    return this.updateHabit(day, previous, (routine, schedule, effectiveFrom) => {
+      if (!routine.schedules.some((revision) => revision.effectiveFrom < effectiveFrom)) {
+        throw new Error("This habit has no earlier days to keep. Delete it instead.");
+      }
+      return { ...routine, endsBefore: effectiveFrom };
+    });
+  }
+
+  deleteHabit(day, previous) {
+    if (!civilDate(day)) throw new Error("Choose a valid date.");
+    return this.queue(async () => {
+      currentHabit(await this.read(ROUTINES_PATH, EMPTY_ROUTINES, "routines"), day, previous);
+      // Read every log before changing any, so an unreadable one stops the deletion.
+      const logs = [];
+      for (const { path } of this.vault.getFiles()) {
+        const date = path.startsWith(LOGS_FOLDER + "/") && path.endsWith(".json") ? path.slice(LOGS_FOLDER.length + 1, -5) : "";
+        if (!civilDate(date)) continue;
+        const base = { version: 1, date, checkIns: [] };
+        const { checkIns } = await this.read(path, base, "checkIns");
+        if (checkIns.some(({ routineId }) => routineId === previous.id)) logs.push({ path, base });
+      }
+      for (const { path, base } of logs) {
+        await this.update(path, LOGS_FOLDER, base, "checkIns", (data) => ({
+          ...data, checkIns: data.checkIns.filter(({ routineId }) => routineId !== previous.id),
+        }), false);
+      }
+      // Remove the definition last. If a log write fails, the habit stays listed and can be deleted again.
+      await this.update(ROUTINES_PATH, HABITS_FOLDER, EMPTY_ROUTINES, "routines", (data) => ({
+        ...data, routines: data.routines.filter(({ id }) => id !== previous.id),
+      }), false);
     });
   }
 
@@ -245,4 +326,4 @@ class RoutineStore {
   }
 }
 
-module.exports = { RoutineStore, occurrencesForDay, routineMinute, routineMarkerSpan, windowHours };
+module.exports = { RoutineStore, occurrencesForDay, groupHabitsByLabel, routineMinute, windowHours };
