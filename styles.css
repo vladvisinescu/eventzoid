@@ -97,21 +97,29 @@ body {
   color: var(--eventzoid-text);
 }
 
+button.eventzoid-cta,
+.eventzoid-task-composer input.eventzoid-task-composer-title,
+.eventzoid-task-composer .eventzoid-select select {
+  border-radius: var(--button-radius, 6px);
+  box-sizing: border-box;
+  font-size: var(--font-ui-small, 13px);
+  height: var(--input-height, 30px);
+  margin: 0;
+  min-height: 0;
+  padding: 0 12px;
+}
+
 button.eventzoid-cta {
   --cta-icon: 14px;
   align-items: center;
   background: var(--eventzoid-muted-fill);
   border: 0;
-  border-radius: var(--button-radius, 6px);
   box-shadow: none;
   color: var(--eventzoid-muted-ink);
   display: inline-flex;
-  font-size: var(--font-ui-small, 13px);
   font-weight: var(--font-medium, 500);
   gap: 5px;
-  height: var(--input-height, 30px);
   justify-content: center;
-  padding: 0 12px;
   white-space: nowrap;
 
   &[hidden] { display: none; }
@@ -721,7 +729,7 @@ button.eventzoid-cta {
   position: relative;
 }
 
-:is(.eventzoid-dialog, .eventzoid-task-composer) .eventzoid-select select {
+.eventzoid-dialog .eventzoid-select select {
   appearance: none;
   background: var(--interactive-normal, var(--background-secondary));
   border: 1px solid var(--background-modifier-border);
@@ -1905,10 +1913,17 @@ button.eventzoid-workspace-load {
   padding-inline-start: 13px;
 }
 
+.eventzoid-day-task-list,
+.eventzoid-task-composer {
+  --eventzoid-toggle-size: 20px;
+  --eventzoid-toggle-gap: 8px;
+}
+
 .eventzoid-day-task-list {
   --eventzoid-task-gap: 4px;
-  --eventzoid-task-indent: 20px;
   --eventzoid-check-center: calc(var(--eventzoid-check-size) / 2);
+  /* Each child checkbox sits on the centerline of its parent's toggle. */
+  --eventzoid-task-indent: calc(var(--eventzoid-check-center) + var(--eventzoid-toggle-gap) + var(--eventzoid-toggle-size) / 2);
   --eventzoid-branch-run: calc(var(--eventzoid-task-indent) - var(--eventzoid-check-center));
   --eventzoid-branch-color: color-mix(in srgb, var(--text-muted) 28%, transparent);
 }
@@ -2071,10 +2086,9 @@ button.eventzoid-inbox-upcoming-toggle:is(:hover, [aria-pressed="true"]),
 }
 
 .eventzoid-task-composer {
-  --eventzoid-task-control-height: var(--input-height, 30px);
   align-items: center;
   display: grid;
-  gap: 8px;
+  gap: 8px 5px;
   grid-template-columns: auto minmax(0, 1fr) fit-content(26%) auto;
   min-width: 0;
 }
@@ -2094,7 +2108,7 @@ button.eventzoid-inbox-upcoming-toggle:is(:hover, [aria-pressed="true"]),
 :is(.eventzoid-inbox-active, .eventzoid-upcoming-group-body, .eventzoid-day-sections [aria-label="Tasks"])
   > .eventzoid-day-task-list:has(> .eventzoid-day-task-node:first-child > .eventzoid-day-task-row .eventzoid-day-task-toggle)
   ~ .eventzoid-task-composer .eventzoid-task-composer-arrows {
-  inline-size: calc(var(--eventzoid-check-size) + 28px);
+  inline-size: calc(var(--eventzoid-check-size) + var(--eventzoid-toggle-gap) + var(--eventzoid-toggle-size));
 }
 
 .eventzoid-task-composer-arrows {
@@ -2103,6 +2117,7 @@ button.eventzoid-inbox-upcoming-toggle:is(:hover, [aria-pressed="true"]),
   gap: 2px;
   inline-size: var(--eventzoid-check-size);
   justify-content: center;
+  margin-inline-end: 3px; /* Keep the title aligned with the task rows' 8px gap. */
 }
 
 .eventzoid-task-composer-arrows:has(button:first-child:not([hidden])) {
@@ -2127,7 +2142,6 @@ button.eventzoid-inbox-upcoming-toggle:is(:hover, [aria-pressed="true"]),
   color: var(--text-normal);
 }
 
-.eventzoid-task-composer input.eventzoid-task-composer-title,
 .eventzoid-day-task-row .eventzoid-event-title {
   font-family: inherit;
   font-size: var(--font-ui-small, 13px);
@@ -2135,15 +2149,16 @@ button.eventzoid-inbox-upcoming-toggle:is(:hover, [aria-pressed="true"]),
   line-height: normal;
 }
 
-.eventzoid-task-composer input.eventzoid-task-composer-title {
+.eventzoid-task-composer input.eventzoid-task-composer-title,
+.eventzoid-task-composer .eventzoid-select select {
   background: var(--interactive-normal, var(--background-secondary));
   border: 1px solid var(--background-modifier-border);
-  border-radius: var(--button-radius);
   box-shadow: none;
-  box-sizing: border-box;
-  height: var(--eventzoid-task-control-height);
+  color: var(--text-normal);
+  font-family: inherit;
+  font-weight: normal;
+  line-height: normal;
   min-width: 0;
-  padding-inline: 9px;
   width: 100%;
 }
 
@@ -2157,12 +2172,8 @@ button.eventzoid-inbox-upcoming-toggle:is(:hover, [aria-pressed="true"]),
 }
 
 .eventzoid-task-composer .eventzoid-select select {
-  background: var(--interactive-normal, var(--background-secondary));
-  color: var(--text-normal);
-  font-size: var(--font-ui-smaller, 11px);
-  height: var(--eventzoid-task-control-height);
-  min-height: var(--eventzoid-task-control-height);
-  padding-inline: 8px 20px;
+  appearance: none;
+  padding-inline-end: 24px;
   text-overflow: ellipsis;
 }
 
@@ -2172,24 +2183,21 @@ button.eventzoid-inbox-upcoming-toggle:is(:hover, [aria-pressed="true"]),
 
 .eventzoid-task-composer .eventzoid-select::after {
   height: 4px;
-  inset-inline-end: 6px;
+  inset-inline-end: 10px;
   width: 4px;
 }
 
 .eventzoid-task-composer-actions {
   align-items: center;
   display: flex;
-  gap: 4px;
-}
-
-.eventzoid-task-composer-actions button {
-  height: var(--eventzoid-task-control-height);
+  gap: 5px;
 }
 
 button.eventzoid-task-composer-close {
   background: transparent;
   box-shadow: none;
   color: var(--text-muted);
+  height: var(--input-height, 30px);
   inline-size: 24px;
   padding: 0;
 }
@@ -2300,23 +2308,23 @@ button.eventzoid-task-composer-close:is(:hover, :focus-visible):not(:disabled) {
   align-items: center;
   align-self: stretch;
   display: flex;
-  gap: 8px;
+  gap: var(--eventzoid-toggle-gap);
   position: relative;
 }
 
 button.eventzoid-day-task-toggle {
   align-items: center;
   background: transparent;
-  block-size: 20px;
+  block-size: var(--eventzoid-toggle-size);
   border: 0;
   border-radius: var(--button-radius);
   box-shadow: none;
   color: var(--text-muted);
   display: inline-flex;
   font-size: 10px;
-  inline-size: 20px;
+  inline-size: var(--eventzoid-toggle-size);
   justify-content: center;
-  min-inline-size: 20px;
+  min-inline-size: var(--eventzoid-toggle-size);
   padding: 0;
 }
 
