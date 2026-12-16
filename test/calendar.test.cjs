@@ -212,3 +212,28 @@ test("Google master recurrence changes only for the supported daily and weekly p
   assert.equal(googleSeriesRule(["RRULE:FREQ=DAILY;UNTIL=20991231"], 1), null);
   assert.equal(googleSeriesRule(["RRULE:FREQ=DAILY", "EXDATE:20261210"], 1), null);
 });
+
+test("Weekend uses the next configured day including today across weeks and years", () => {
+  const { weekendDate, civilDate } = require("../src/calendar");
+  assert.equal(readSchedule().weekendDay, "Saturday");
+  assert.equal(readSchedule({ weekendDay: "Friday" }).weekendDay, "Saturday");
+  const sunday = readSchedule({ weekendDay: "Sunday" }).weekendDay;
+  assert.equal(dateKey(weekendDate(civilDate("2026-12-16"))), "2026-12-19");
+  assert.equal(dateKey(weekendDate(civilDate("2026-12-19"))), "2026-12-19");
+  assert.equal(dateKey(weekendDate(civilDate("2026-12-20"))), "2026-12-26");
+  assert.equal(dateKey(weekendDate(civilDate("2026-12-19"), sunday)), "2026-12-20");
+  assert.equal(dateKey(weekendDate(civilDate("2026-12-31"), sunday)), "2027-01-03");
+});
+
+test("a moved occurrence uses the original date for history, without changing the series end", () => {
+  const { nextDue } = require("../src/calendar");
+  const record = { start: "2026-12-14", repeat: { type: "weekly", weekdays: [1,3,5], until: "2026-12-18" },
+    exceptions: { "2026-12-14": { title: "Moved", start: "2026-12-17", end: "2026-12-17", allDay: true } } };
+  assert.deepEqual(nextDue(record, []), { day: "2026-12-16", date: "2026-12-16" });
+  const history = [{ day: "2026-12-16" }];
+  assert.deepEqual(nextDue(record, history), { day: "2026-12-14", date: "2026-12-17" });
+  history.push({ day: "2026-12-14" });
+  assert.equal(nextDue(record, history).day, "2026-12-18");
+  history.push({ day: "2026-12-18" });
+  assert.equal(nextDue(record, history), null);
+});

@@ -265,3 +265,22 @@ test("removing the legacy Day Base preserves journal text, line endings, and fen
   const fenced = `\x60\x60\x60md\n${embed}\n\x60\x60\x60\n`;
   assert.equal(stripDayBaseEmbed(fenced), fenced);
 });
+
+test("weekly tasks and habit slots agree across Sunday and Monday, with independent check-ins", async () => {
+  const { store } = routineFixture();
+  const sunday = "2026-12-13";
+  await store.add({ ...timedHabit, weekdays: [6], description: "Start slowly" });
+  const series = { start: monday, repeat: { type: "weekly", weekdays: [0] }, exceptions: {} };
+  assert.equal(calendar.nextDue(series, []).date, sunday);
+  const [am, pm] = await store.forDate(sunday);
+  assert.equal(am.description, "Start slowly");
+  assert.equal((await store.forDate(monday)).length, 0);
+  await store.setChecked(sunday, pm, "2026-12-13T20:01:00Z");
+  await store.setChecked(sunday, pm, "2026-12-13T20:02:00Z");
+  const [early, late] = await store.forDate(sunday);
+  assert.equal(early.checkedAt, null);
+  assert.equal(late.checkedAt, "2026-12-13T20:01:00Z");
+  const [saved] = await store.listHabits(sunday);
+  await store.editHabit(sunday, saved, editInputs(saved, { description: "Start very slowly" }));
+  assert.equal((await store.forDate(sunday))[1].description, "Start very slowly");
+});

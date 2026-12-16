@@ -131,7 +131,7 @@ test("nested native tasks can be checked, moved as a branch, and promoted when a
   const source = files.get("EventZoid Tasks/Personal.md").contents;
   const destination = files.get("EventZoid Tasks/Work.md").contents;
   assert.doesNotMatch(source, /eventzoid-(original-id|child|grandchild)/);
-  assert.match(destination, /^- \[\/\] Moved branch.*\n  - \[x\] Child.*\n    - \[ \] Grandchild/m);
+  assert.match(destination, /^- \[\/\] Moved branch.*\n  - Studio .*\n  - \[x\] Child.*\n    - Studio .*\n    - \[ \] Grandchild/m);
   assert.equal(store.entries.get(child.id).calendar.id, work);
   await store.update(task.id, null, () => null);
   await store.refresh();
@@ -169,7 +169,7 @@ test("positioned task creation and dragging preserve branch order and reject inv
   assert.equal(store.entries.get("child").parentId, "b");
   assert.deepEqual([...store.calendar(personal).entries.keys()], ["a", "inserted", "c", "b", "child"]);
   const markdown = files.get("EventZoid Tasks/Personal.md").contents;
-  assert.match(markdown, /^- \[ \] b .*\^eventzoid-b\n  - \[ \] Child .*\^eventzoid-child$/m);
+  assert.match(markdown, /^- \[ \] b .*\^eventzoid-b\n  - Studio .*\n  - \[ \] Child .*\^eventzoid-child$/m);
   assert.equal(markdown.match(/\^eventzoid-inserted/g).length, 1);
 });
 
@@ -256,4 +256,125 @@ test("manual progress survives moving a started child out of a branch and reads 
   await store.setParent(task.id, null);
   await store.refresh();
   assert.deepEqual([...store.entries.values()].map(({ status }) => status), [" ", " ", "/"]);
+});
+
+test("inline tag search prefers exact hits, excludes selected tags and creates only on a miss", () => {
+  const { tagChoices, taskText, taggedTitle } = require("../src/task-calendars");
+  const names = ["remix", "mixing", "Mix", "studio/drums"];
+  assert.deepEqual(tagChoices("#mix", names, []), { matches: ["Mix", "mixing", "remix"] });
+  assert.deepEqual(tagChoices("mi", names, ["mix"]), { matches: ["mixing", "remix"] });
+  assert.deepEqual(tagChoices("field work", names, []), { matches: ["field-work"], create: true });
+  assert.deepEqual(tagChoices("123", names, []).matches, []);
+  assert.deepEqual(tagChoices("studio/drums", names, ["Studio/Drums"]).matches, []);
+  const title = "Mix #Studio/Drums take #12 and C# #música";
+  assert.deepEqual(taskText(title), { text: "Mix take #12 and C#", tags: ["Studio/Drums", "música"] });
+  assert.equal(taggedTitle(title, ["studio/drums", "work"]), title + " #work");
+});
+
+test("native checkbox tags and multiline descriptions survive refresh and completion", async () => {
+  const { store, files } = fixture({ globalFilter: "#task" });
+  const calendarId = await store.create("Studio", TASK_COLORS[0][1]);
+  const description = "First <take>\n\nSecond take #notes";
+  const record = { ...task, title: "Record #studio #music", description };
+  await store.import(calendarId, [record, { ...record, id: "inbox", start: null, end: null }]);
+  await store.setChecked("inbox", true);
+  await store.refresh();
+  const source = files.get("EventZoid Tasks/Studio.md").contents;
+  assert.match(source, /Record #studio #music #task ⏳ 2026-12-12/);
+  assert.match(source, /- \[x\] Record #studio #music #task \^eventzoid-inbox/);
+  for (const { editableRecord } of store.entries.values()) {
+    assert.equal(editableRecord.title, record.title);
+    assert.equal(editableRecord.description, description);
+  }
+});
+
+const independent = { automaticDates: true, taskFormat: "dataview" };
+test("sidebar edits preserve interleaved tasks, reject stale changes and protect nested content", async () => {
+  const { store, files } = fixture(independent);
+  const id = await store.create("Studio", TASK_COLORS[3][1]);
+  const source = files.get("EventZoid Tasks/Studio.md");
+  await store.import(id, [{ ...task, description: "First" }]);
+  await store.import(id, [{ ...task, id: "child", description: "Inner" }], task.id);
+  source.contents = source.contents.replace("    - Inner", "    - Inner\n  - Second\n    - Nested");
+  await store.refresh();
+  assert.equal(store.entries.get(task.id).record.description, "First\nSecond");
+  assert.equal(store.entries.get("child").record.description, "Inner");
+  await store.editBullet(task.id, ["First", "Second"], 1, "Last");
+  assert.match(source.contents, /    - Inner\n  - Last\n    - Nested/);
+  await assert.rejects(store.editBullet(task.id, ["First", "Second"], 0, "Lost"), /changed/);
+  await assert.rejects(store.editBullet(task.id, ["First", "Last"], 1, "", "remove"), /nested/);
+  await store.editBullet(task.id, ["First", "Last"], 0, "Start", "insert");
+  await store.editBullet(task.id, ["Start", "", "Last"], 1, "", "remove");
+  assert.match(source.contents, /  - Start\n  - \[ \] Pick up/);
+  await store.setChecked(task.id, true);
+  assert.match(source.contents, /\[created:: \d{4}-\d\d-\d\d\] \[completion:: /);
+  await store.setChecked(task.id, false);
+  assert.doesNotMatch(source.contents, /completion::/);
+  await store.setCancelled(task.id, true);
+  assert.match(source.contents, /\[-\].*\[cancelled:: /);
+  await store.setCancelled(task.id, false);
+  assert.doesNotMatch(source.contents, /cancelled::/);
+});
+
+test("recurrence has one checkbox, durable per-date history and a fixed end date", async () => {
+  const { store, files } = fixture(independent);
+  const id = await store.create("Studio", TASK_COLORS[3][1]);
+  const series = { ...task, repeat: { type: "weekly", weekdays: [6], until: "2026-12-26" },
+    exceptions: { "2026-12-19": null } };
+  await store.import(id, [series]);
+  const complete = day => store.setChecked(task.id, true, null, day);
+  await Promise.all([complete("2026-12-12"), complete("2026-12-12")]);
+  await store.refresh();
+  const entry = store.entries.get(task.id);
+  assert.equal(entry.history.length, 1);
+  assert.equal(entry.pending.date, "2026-12-26");
+  assert.equal(entry.record.repeat.until, series.repeat.until);
+  assert.equal(entry.record.description, task.description);
+  assert.equal(entry.status, " ");
+  assert.match(entry.line, /scheduled:: 2026-12-26/);
+  assert.equal(files.get("EventZoid Tasks/Studio.md").contents.match(/\^eventzoid-/g).length, 1);
+  await complete("2026-12-26");
+  await store.refresh();
+  assert.equal(store.entries.get(task.id).status, "x");
+  assert.equal(store.entries.get(task.id).history.length, 2);
+  await store.setChecked(task.id, false, null, "2026-12-12");
+  await store.refresh();
+  assert.equal(store.entries.get(task.id).pending.date, "2026-12-12");
+  assert.equal(store.entries.get(task.id).history.length, 1);
+});
+
+test("recurrence cannot be introduced through import, edit or moving a task", async () => {
+  const { store } = fixture(independent);
+  const id = await store.create("Studio", TASK_COLORS[3][1]);
+  const series = { ...task, id: "weekly", repeat: { type: "daily", until: "", weekdays: [] } };
+  await store.import(id, [task, series]);
+  await assert.rejects(store.import(id, [{ ...task, id: "bad" }], series.id), /stand alone/);
+  await assert.rejects(store.setParent(series.id, task.id), /stand alone/);
+  await assert.rejects(store.setParent(task.id, series.id), /stand alone/);
+  await store.import(id, [{ ...task, id: "child" }], task.id);
+  await assert.rejects(store.moveTask(series.id, "child", "before"), /stand alone/);
+  for (const key of [task.id, "child"]) {
+    await assert.rejects(store.update(key, null, current => ({ ...current, repeat: series.repeat })), /stand alone/);
+  }
+});
+
+test("project IDs round trip through planning, completion, recurrence, moving and clearing", async () => {
+  const { store } = fixture({ automaticDates: true });
+  const first = await store.create("Studio", TASK_COLORS[0][1]);
+  const second = await store.create("Work", TASK_COLORS[1][1]);
+  await store.import(first, [{ ...task, projectId: "music", start: null, end: null }]);
+  const current = async () => {
+    await store.refresh();
+    return store.entries.get(task.id).editableRecord;
+  };
+  assert.equal((await current()).projectId, "music");
+  await store.update(task.id, second, () => ({ ...task, repeat: { type: "daily", weekdays: [], until: "" } }));
+  assert.equal((await current()).projectId, "music");
+  await store.setChecked(task.id, true);
+  assert.equal((await current()).projectId, "music");
+  await store.update(task.id, null, value => ({ ...value, projectId: "code" }));
+  assert.equal((await current()).projectId, "code");
+  await store.update(task.id, null, value => ({ ...value, projectId: "" }));
+  assert.equal((await current()).projectId, undefined);
+  assert.equal(store.entries.get(task.id).history.length, 1);
 });

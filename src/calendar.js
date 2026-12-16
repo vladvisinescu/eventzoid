@@ -21,6 +21,7 @@ function readSchedule(value) {
     start: validTimes ? value.start : DEFAULTS.start,
     end: validTimes ? value.end : DEFAULTS.end,
     defaultEventDuration: EVENT_DURATIONS.includes(value?.defaultEventDuration) ? value.defaultEventDuration : 30,
+    weekendDay: value?.weekendDay === "Sunday" ? "Sunday" : "Saturday",
     visible: {
       mode: ["full", "work", "custom"].includes(visible?.mode) ? visible.mode : DEFAULT_VISIBLE.mode,
       start: customTimes ? visible.start : DEFAULT_VISIBLE.start,
@@ -42,6 +43,11 @@ function addDays(date, count) {
 
 function mondayOf(date) {
   return addDays(date, -((date.getDay() + 6) % 7));
+}
+
+function weekendDate(today, weekendDay) {
+  const target = weekendDay === "Sunday" ? 0 : 6;
+  return addDays(today, (target - today.getDay() + 7) % 7);
 }
 
 function sameDay(a, b) {
@@ -326,10 +332,47 @@ function shadowRecord(input) {
   return { ...shadowFields(input), id: input.id, allDay, repeat, exceptions: input.exceptions ?? {} };
 }
 
-function matchesRepeat(record, date) {
+// Weekday numbers here always follow Date.getDay(). Callers translate their
+// display order at the boundary. All comparisons use local civil dates.
+function scheduledOn(date, start, weekdays, until = "") {
   const key = dateKey(date);
-  if (key < record.start.slice(0, 10) || (record.repeat.until && key > record.repeat.until)) return false;
-  return record.repeat.type === "daily" || record.repeat.weekdays.includes(date.getDay());
+  return key >= start && (!until || key <= until) && (!weekdays || weekdays.includes(date.getDay()));
+}
+
+// A history may be scoped to a day (habit log) or a series (task metadata).
+// Match all dimensions supplied by the caller, preserving unrelated entries.
+function recordCheckIn(history, identity, checkedAt) {
+  const match = item => Object.keys(identity).every(key => item[key] === identity[key]);
+  if (checkedAt == null) return history.filter(item => !match(item));
+  if (!Number.isFinite(Date.parse(checkedAt))) throw new Error("Invalid check-in time.");
+  return history.some(match) ? history : [...history, { ...identity, checkedAt }];
+}
+
+function nextDue(record, history) {
+  const completed = new Set(history.map(item => item.day));
+  const { exceptions = {}, repeat } = record;
+  // Each skipped, moved or completed date can consume at most one weekly match.
+  const limit = 7 * (1 + completed.size + Object.keys(exceptions).length);
+  let date = civilDate(record.start.slice(0, 10));
+  let next = null;
+  for (const [day, moved] of Object.entries(exceptions)) {
+    const original = civilDate(day);
+    if (!original || !moved || completed.has(day) || !matchesRepeat(record, original) || !readShadowFields(moved)) continue;
+    const when = moved.start.slice(0, 10);
+    if (!next || when < next.date) next = { day, date: when };
+  }
+  for (let i = 0; i < limit; i++, date = addDays(date, 1)) {
+    const day = dateKey(date);
+    if (repeat.until && day > repeat.until) break;
+    if (completed.has(day) || Object.hasOwn(exceptions, day) || !matchesRepeat(record, date)) continue;
+    return next && next.date <= day ? next : { day, date: day };
+  }
+  return next;
+}
+
+function matchesRepeat(record, date) {
+  return scheduledOn(date, record.start.slice(0, 10),
+    record.repeat.type === "daily" ? null : record.repeat.weekdays, record.repeat.until);
 }
 
 function fieldsOnDate(record, date, daysLong) {
@@ -497,7 +540,8 @@ function normalizeGoogleEvent(event, calendar) {
 }
 
 module.exports = {
-  DAYS, EVENT_DURATIONS, MINUTES_PER_DAY, readSchedule, visibleTimeRange, minutesOfDay, addDays, mondayOf, sameDay, dateKey,
+  scheduledOn, recordCheckIn, nextDue, matchesRepeat,
+  DAYS, EVENT_DURATIONS, MINUTES_PER_DAY, readSchedule, visibleTimeRange, minutesOfDay, addDays, mondayOf, weekendDate, sameDay, dateKey,
   startOfDay, clockMinutes, clock, timeLabel, isoWeek, civilDate, dateAndTime, spanForDay, placeTimed, placeWeekEvents, placeAllDay,
   readShadowFields, readRepeat, shadowRecord, shadowFields, visibleShadows, latestOverdueTask, googleCalendarDisplay, googleEventResource, normalizeGoogleEvent,
   moveEventToDay, googleEventTimes, resizeTimedEvent, shiftShadowSeries, googleSeriesRule, civilIndex,

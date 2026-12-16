@@ -1,5 +1,5 @@
 const { randomUUID } = require("node:crypto");
-const { civilDate, minutesOfDay } = typeof calendar === "undefined" ? require("./calendar") : calendar;
+const { civilDate, minutesOfDay, scheduledOn, recordCheckIn } = typeof calendar === "undefined" ? require("./calendar") : calendar;
 
 const HABITS_FOLDER = "EventZoid Habits";
 const ROUTINES_PATH = HABITS_FOLDER + "/routines.json";
@@ -60,11 +60,11 @@ function groupHabitsByLabel(entries) {
   return [...groups.values()].sort((a, b) => Number(!a.label) - Number(!b.label) || a.label.localeCompare(b.label));
 }
 
-function routineInput({ name, label, kind = "habit", day, weekdays, slots }) {
+function routineInput({ name, label, description = "", kind = "habit", day, weekdays, slots }) {
   const title = routineTitle(name);
   if (kind !== "habit" || !civilDate(day)) throw new Error("Choose a valid habit start date.");
   return {
-    id: randomUUID(), title, kind, label: habitLabel(label),
+    id: randomUUID(), title, kind, description, label: habitLabel(label),
     schedules: [{ effectiveFrom: day, weekdays: routineWeekdays(weekdays), slots: routineSlots(slots) }],
   };
 }
@@ -105,7 +105,7 @@ function currentHabit(data, day, previous) {
   const state = editableHabit(routine, day);
   if (!state) throw new Error("This habit is no longer available.");
   const { schedule, effectiveFrom } = state;
-  if (routine.title !== previous.title || habitLabel(routine.label) !== previous.label || effectiveFrom !== previous.effectiveFrom ||
+  if ((routine.description ?? "") !== (previous.description ?? "") || routine.title !== previous.title || habitLabel(routine.label) !== previous.label || effectiveFrom !== previous.effectiveFrom ||
     !sameWeekdays(schedule.weekdays, previous.weekdays) || !sameSlots(schedule.slots, previous.slots)) {
     throw new Error("This habit changed while the editor was open. Reopen it to see the current settings.");
   }
@@ -136,17 +136,16 @@ function occurrenceKey(routineId, slotId) {
 function occurrencesForDay(routines, checkIns, day, windows = DEFAULT_WINDOWS) {
   const date = civilDate(day);
   if (!date) return [];
-  const weekday = (date.getDay() + 6) % 7;
   const timestamps = new Map(checkIns.map(({ routineId, slotId, checkedAt }) =>
     [occurrenceKey(routineId, slotId), checkedAt]));
   return routines.flatMap((routine) => {
     if (routine.kind !== "habit") return [];
     const schedule = activeSchedule(routine, day);
-    if (!schedule?.weekdays.includes(weekday)) return [];
+    if (!schedule || !scheduledOn(date, schedule.effectiveFrom, schedule.weekdays.map(day => (day + 1) % 7))) return [];
     return schedule.slots.map(({ id, time, window }) => {
       const key = occurrenceKey(routine.id, id);
       return {
-        key, routineId: routine.id, slotId: id, title: routine.title, kind: routine.kind,
+        key, routineId: routine.id, slotId: id, title: routine.title, kind: routine.kind, description: routine.description ?? "",
         label: habitLabel(routine.label), time: time ?? null,
         window: windows.find((preset) => preset.id === window) ?? null,
         checkedAt: timestamps.get(key) ?? null,
@@ -206,7 +205,7 @@ class RoutineStore {
       const state = editableHabit(routine, day);
       if (!state) return [];
       const { schedule, effectiveFrom } = state;
-      return [{ id: routine.id, title: routine.title, label: habitLabel(routine.label),
+      return [{ id: routine.id, title: routine.title, description: routine.description ?? "", label: habitLabel(routine.label),
         weekdays: schedule.weekdays, slots: schedule.slots, effectiveFrom }];
     }).sort((a, b) => a.title.localeCompare(b.title));
   }
@@ -259,12 +258,12 @@ class RoutineStore {
     });
   }
 
-  editHabit(day, previous, { name, label, weekdays, slots }) {
+  editHabit(day, previous, { name, label, weekdays, slots, description = previous.description }) {
     const title = routineTitle(name);
     const days = routineWeekdays(weekdays);
     const timings = routineSlots(slots);
     return this.updateHabit(day, previous, (routine, schedule, effectiveFrom) => {
-      const edited = { ...routine, title, label: habitLabel(label) };
+      const edited = { ...routine, title, description, label: habitLabel(label) };
       return sameWeekdays(days, schedule.weekdays) && sameSlots(timings, schedule.slots) ? edited :
         withSchedule(edited, schedule, effectiveFrom, { weekdays: days, slots: timings });
     });
@@ -319,9 +318,7 @@ class RoutineStore {
     if (checkedAt !== null && !Number.isFinite(Date.parse(checkedAt))) throw new Error("Invalid check-in time.");
     const path = logPath(day);
     return this.queue(() => this.update(path, LOGS_FOLDER, { version: 1, date: day, checkIns: [] }, "checkIns", (data) => {
-      const next = data.checkIns.filter((entry) => entry.routineId !== routineId || entry.slotId !== slotId);
-      if (checkedAt !== null) next.push({ routineId, slotId, checkedAt });
-      return { ...data, checkIns: next };
+      return { ...data, checkIns: recordCheckIn(data.checkIns, { routineId, slotId }, checkedAt) };
     }, checkedAt !== null));
   }
 }
