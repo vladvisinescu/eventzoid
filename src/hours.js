@@ -99,35 +99,25 @@ function renderHabitTimings(form, windows, slots = [{ time: null }]) {
   return () => timeInputs.map((field) => ({ ...timingFrom(field), id: field.id }));
 }
 
-function renderAddHabit(panel, store, day, windows, habits, done) {
-  const form = panel.createEl("form", { cls: "eventzoid-routine-form" });
-  const nameLabel = form.createEl("label", { text: "Name" });
-  const name = nameLabel.createEl("input", { attr: { type: "text", required: "", maxlength: "100" } });
-  const label = habitLabelInput(form, habits);
-  const dayInputs = routineWeekdayInputs(form, DAYS.map((_, index) => index));
-  const readSlots = renderHabitTimings(form, windows);
-  formFooter(form, "Create habit", () => store.add({
-    day, name: name.value, label: label.value,
-    weekdays: dayInputs.flatMap((input, index) => input.checked ? [index] : []),
-    slots: readSlots(),
-  }), done);
-  return name;
-}
-
 function renderHabitEditor(panel, dialog, store, day, habit, windows, habits, onReturn) {
   const form = panel.createEl("form", { cls: "eventzoid-routine-form" });
   const nameLabel = form.createEl("label", { text: "Name" });
   const name = nameLabel.createEl("input", { attr: { type: "text", required: "", maxlength: "100" } });
-  name.value = habit.title;
-  const label = habitLabelInput(form, habits, habit.label);
-  const days = routineWeekdayInputs(form, habit.weekdays);
-  const readSlots = renderHabitTimings(form, windows, habit.slots);
+  name.value = habit?.title ?? "";
+  const description = form.createEl("textarea", { attr: { rows: "2", placeholder: "Description", "aria-label": "Habit description" } });
+  description.value = habit?.description ?? "";
+  const label = habitLabelInput(form, habits, habit?.label);
+  const days = routineWeekdayInputs(form, habit?.weekdays ?? DAYS.map((_, index) => index));
+  const readSlots = renderHabitTimings(form, windows, habit?.slots);
   const done = onReturn ?? (() => dialog.close());
-  const { footer, save } = formFooter(form, "Save changes", () => store.editHabit(day, habit, {
-    name: name.value, label: label.value,
-    weekdays: days.flatMap((input, index) => input.checked ? [index] : []), slots: readSlots(),
-  }), done);
-  if (!onReturn) {
+  const { footer, save } = formFooter(form, habit ? "Save changes" : "Create habit", () => {
+    const values = {
+      name: name.value, label: label.value, description: description.value.trim(),
+      weekdays: days.flatMap((input, index) => input.checked ? [index] : []), slots: readSlots(),
+    };
+    return habit ? store.editHabit(day, habit, values) : store.add({ day, ...values });
+  }, done);
+  if (habit && !onReturn) {
     const remove = footer.createEl("button", { text: "Delete habit", cls: "eventzoid-habit-delete", attr: { type: "button" } });
     const archive = footer.createEl("button", { text: "Archive habit", cls: "eventzoid-habit-archive", attr: { type: "button" } });
     footer.prepend(remove, archive);
@@ -235,6 +225,9 @@ function renderWorkHours(panel, dialog, plugin) {
   const duration = dropdown(durationLabel);
   for (const minutes of EVENT_DURATIONS) duration.createEl("option", { text: `${minutes} minutes`, attr: { value: String(minutes) } });
   duration.value = String(schedule.defaultEventDuration);
+  const weekend = dropdown(form.createEl("label", { cls: "eventzoid-event-duration", text: "Weekend shortcut" }));
+  for (const text of ["Saturday", "Sunday"]) weekend.createEl("option", { text });
+  weekend.value = schedule.weekendDay;
 
   formFooter(form, "Save schedule", async () => {
     const startTime = start.value.trim();
@@ -253,6 +246,7 @@ function renderWorkHours(panel, dialog, plugin) {
         days: dayInputs.flatMap((input, index) => input.checked ? [index] : []),
         start: startTime, end: endTime,
         defaultEventDuration: Number(duration.value),
+        weekendDay: weekend.value,
         visible: {
           mode: mode.value,
           start: validCustom ? customStart : schedule.visible.start,
@@ -345,8 +339,7 @@ async function renderHabits(panel, dialog, store, day, focus = null) {
     panel.empty();
     const done = () => returnToList(habit?.id);
     panel.createEl("h4", { cls: "eventzoid-habit-pane-heading", text: habit ? "Edit habit" : "Add habit" });
-    const name = habit ? renderHabitEditor(panel, dialog, store, day, habit, windows, habits, done) :
-      renderAddHabit(panel, store, day, windows, habits, done);
+    const name = renderHabitEditor(panel, dialog, store, day, habit, windows, habits, done);
     if (!panel.closest("[hidden]")) name.focus();
   };
   add.addEventListener("click", () => edit());
@@ -424,4 +417,4 @@ function renderHoursSettings(dialog, plugin, day, initial = "general") {
   select(initial === "habits" ? 1 : 0);
 }
 
-module.exports = { dropdown, renderHabitEditor, renderHoursSettings };
+module.exports = { routineWeekdayInputs, dropdown, renderHabitEditor, renderHoursSettings };

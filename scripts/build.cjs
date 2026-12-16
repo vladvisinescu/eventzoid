@@ -13,8 +13,9 @@ fs.mkdirSync(target, { recursive: true });
 fs.writeFileSync(path.join(target, "main.js"), [
   '"use strict";', bundleModule("calendar"), bundleModule("google"), bundleModule("scratch"), bundleModule("weather"),
   bundleModule("habits"), bundleModule("pickers"), bundleModule("hours"), bundleModule("journal"),
-  bundleModule("task-composer", "taskComposer"), bundleModule("task-list", "taskList"), bundleModule("day"), bundleModule("inbox"),
-  bundleModule("task-calendars", "taskCalendars"), bundleModule("workspaces"),
+  bundleModule("task-options", "taskOptions"), bundleModule("task-composer", "taskComposer"), bundleModule("task-list", "taskList"), bundleModule("day"), bundleModule("inbox"),
+  bundleModule("note-tasks", "noteTasks"), bundleModule("task-calendars", "taskCalendars"), bundleModule("workspaces"), bundleModule("projects"),
+  bundleModule("overview"), bundleModule("brain-dump", "brainDump"), bundleModule("home"),
   bundleModule("assist"), bundleModule("event-links-prototype", "eventLinksPrototype"),
   bundleModule("codex-sessions-prototype", "codexSessionsPrototype"), read("main.js"),
 ].join("\n\n"));

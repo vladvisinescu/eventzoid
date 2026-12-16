@@ -100,8 +100,8 @@ class DayView extends MarkdownView {
     this.contentEl.addClass("eventzoid-day-view");
     const editor = this.contentEl.querySelector(":scope > .markdown-source-view");
     this.modeButtonEl?.hide();
-    const scroll = this.contentEl.createDiv("eventzoid-day-scroll");
-    const toolbar = scroll.createDiv("eventzoid-day-toolbar");
+    const main = this.contentEl.createDiv("eventzoid-day-main");
+    const toolbar = main.createDiv("eventzoid-day-toolbar");
     const dates = toolbar.createDiv("eventzoid-day-date-controls");
     for (const [label, icon, offset] of [["Previous day", "chevron-left", -1], ["Next day", "chevron-right", 1]]) {
       const button = dates.createEl("button", { attr: { type: "button", "aria-label": label, title: label } });
@@ -124,7 +124,8 @@ class DayView extends MarkdownView {
       renderHoursSettings(dialog, this.plugin, this.key, "habits");
       dialog.showModal();
     });
-    const page = scroll.createDiv("eventzoid-day-page");
+    this.scroller = main.createDiv("eventzoid-day-scroll");
+    const page = this.scroller.createDiv("eventzoid-day-page");
     this.heading = page.createEl("h2");
     this.status = page.createEl("p", { cls: "eventzoid-muted", attr: { role: "status" } });
     this.sections = page.createDiv("eventzoid-day-sections");
@@ -140,18 +141,28 @@ class DayView extends MarkdownView {
     const routines = this.sections.createEl("section", { attr: { "aria-label": "Habits" } });
     const routineBar = routines.createDiv("eventzoid-day-section-toolbar");
     routineBar.createEl("h3", { text: "Habits" });
+    const newHabit = routineBar.createEl("button", { cls: "eventzoid-cta is-compact", attr: { type: "button" } });
+    setIcon(newHabit.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
+    newHabit.createSpan({ text: "New habit" });
+    newHabit.addEventListener("click", () => this.openRoutineEditor(this.key));
     this.routineStatus = routines.createEl("p", { cls: "eventzoid-muted", attr: { role: "status" } });
     this.routines = routines.createDiv();
 
+    this.projectSection = this.sections.createEl("section", { attr: { "aria-label": "Projects" } });
+    this.projectSection.hidden = true;
+    this.pinnedSnapshot = undefined;
     const tasks = this.sections.createEl("section", { attr: { "aria-label": "Tasks" } });
     const taskBar = tasks.createDiv("eventzoid-day-section-toolbar");
     taskBar.createEl("h3", { text: "Tasks" });
     const newTask = taskBar.createEl("button", { cls: "eventzoid-cta is-compact", attr: { type: "button" } });
     setIcon(newTask.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     newTask.createSpan({ text: "New task" });
-    newTask.addEventListener("click", () => this.plugin.eventEditorFor(this).editEvent());
+    newTask.addEventListener("click", () => this.taskRows.startDraft());
     this.taskList = tasks.createDiv("eventzoid-day-task-list");
     this.taskRows = new TaskList(this, this.taskList, () => this.renderAllDayEvents(), tasks);
+    this.done = this.sections.createEl("details", { cls: "eventzoid-done", attr: { "aria-label": "Completed tasks" } });
+    this.doneTitle = this.done.createEl("summary");
+    this.doneList = this.done.createDiv();
 
     this.setLoading(true);
 
@@ -232,7 +243,16 @@ class DayView extends MarkdownView {
       ...this.plugin.visibleGoogleEvents(this.googleGroups),
       ...this.plugin.visibleLocalEvents(date, addDays(date, 1)),
     ].sort((a, b) => a.startMs - b.startMs || a.title.localeCompare(b.title));
+    this.refreshDone();
     const visible = this.plugin.previewEvents?.(events, true) ?? events;
+    if (this.projectSection && this.plugin.projects) {
+      if (this.pinnedSnapshot !== this.plugin.savedProjects) {
+        this.plugin.projects.renderPins(this.projectSection, { inline: true });
+        this.pinnedSnapshot = this.plugin.savedProjects;
+      } else if (!this.projectSection.hidden) {
+        this.plugin.projects.refreshProgress(this.projectSection);
+      }
+    }
     if (this.taskRows) {
       const start = startOfDay(date).getTime();
       const end = startOfDay(addDays(date, 1)).getTime();
@@ -247,6 +267,10 @@ class DayView extends MarkdownView {
         this.plugin.showEventNotes(event, key, this.leaf, click?.currentTarget).catch(() => new Notice("Could not open the event sidebar."));
       });
     }
+  }
+
+  refreshDone() {
+    if (this.loadedDay === this.key && this.done) overview.showDone(this, this.key);
   }
 
   async refreshRoutines() {
@@ -364,9 +388,9 @@ class DayView extends MarkdownView {
     try {
       const [habits, windows] = await Promise.all([store.listHabits(day), store.getWindows()]);
       if (this.leaf.view !== this || this.loadedDay !== day || this.key !== day || this.routineDialog?.open) return;
-      const habit = habits.find(({ id }) => id === entry.routineId);
-      if (!habit) throw new Error("This habit is no longer available.");
-      const dialog = this.routineFormDialog("Edit habit");
+      const habit = entry && habits.find(({ id }) => id === entry.routineId);
+      if (entry && !habit) throw new Error("This habit is no longer available.");
+      const dialog = this.routineFormDialog(habit ? "Edit habit" : "New habit");
       const name = renderHabitEditor(dialog, dialog, store, day, habit, windows, habits);
       dialog.showModal();
       name.focus();

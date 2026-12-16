@@ -38,15 +38,19 @@ function eventWhen(event) {
   return dates + (event.allDay ? " · All-day" : " · " + clock(event.startMs) + "–" + clock(event.endMs));
 }
 
-function renderEventDetails(parent, event) {
+function renderEventDetails(parent, event, editDescription) {
   const meta = parent.createDiv("eventzoid-event-meta");
   meta.createSpan("eventzoid-source-dot");
   meta.createSpan({ text: event.calendar });
-  if (event.taskDone) meta.createSpan({ text: "Completed" });
+  if (event.taskCancelled) meta.createSpan({ text: "Cancelled" });
+  else if (event.taskDone) meta.createSpan({ text: "Completed" });
   else if (event.taskInProgress) meta.createSpan({ text: "In progress" });
-  parent.createEl("p", { text: eventWhen(event) });
+  parent.createEl("p", { text: event.taskUnscheduled ? "Unscheduled" : eventWhen(event) });
   if (event.location) parent.createEl("p", { text: event.location });
-  if (event.description) {
+  if (editDescription) editDescription();
+  else if (event.description && event.taskCalendarId) {
+    parent.createEl("p", { cls: "eventzoid-description", text: event.description });
+  } else if (event.description) {
     const template = parent.ownerDocument.createElement("template");
     template.innerHTML = event.description.replace(/<br\s*\/?\s*>|<\/(?:p|div)>/gi, "\n");
     for (const el of template.content.querySelectorAll("script,style")) el.remove();
@@ -156,9 +160,13 @@ class EventZoidView extends ItemView {
       this.registerRescheduleDrop(header, index, true);
       return header;
     });
+    this.loadRow = head.createDiv("eventzoid-row eventzoid-load-row");
+    this.loadRow.createSpan({ text: "Planned" });
+    this.loads = DAYS.map(() => this.loadRow.createSpan());
     this.habitRow = head.createDiv("eventzoid-row eventzoid-week-habits");
 
     this.body = table.createDiv("eventzoid-row eventzoid-body");
+    this.clockLine = this.body.createDiv("eventzoid-clock-line");
     this.times = this.body.createDiv("eventzoid-times");
     this.columns = DAYS.map((_, index) => {
       const column = this.body.createDiv("eventzoid-day");
@@ -436,6 +444,11 @@ class EventZoidView extends ItemView {
     const { from, to } = this.timeRange;
     const minute = clockMinutes(today);
     const inRange = minute >= from && minute < to;
+    if (this.clockLine) {
+      this.clockLine.hidden = !inRange || !sameDay(mondayOf(today), this.week);
+      this.clockLine.style.top = "calc(9px + (100% - 9px) * " + ((minute - from) / (to - from)) + ")";
+      this.clockLine.setText(clock(time));
+    }
     for (const [index, { column, now }] of this.columns.entries()) {
       const isToday = sameDay(addDays(this.week, index), today);
       const header = this.dateLabels[index];
@@ -514,6 +527,10 @@ class EventZoidView extends ItemView {
       timed.empty();
       const spans = this.events.filter((event) => !event.allDay)
         .map((event) => spanForDay(event, date, this.timeRange)).filter(Boolean);
+      const load = overview.schedule(this.events, date);
+      this.loads[index].setText(load.minutes ? overview.duration(load.minutes) : "");
+      this.loads[index].title = load.gaps.map(gap => clock(gap.start) + "–" + clock(gap.end) + " · " +
+        overview.duration(gap.minutes) + " free").join("\n");
       const eventLayer = timed.createDiv("eventzoid-timed-events");
       for (const { event, start, end, lane, lanes, left, width, labelOverlapped } of placeWeekEvents(spans, minuteHeight)) {
         let card = this.plugin.eventCard(eventLayer, event, days[index], (click) => this.openEventSidebar(event, days[index], click.currentTarget),
@@ -528,8 +545,18 @@ class EventZoidView extends ItemView {
         card.style.setProperty("--eventzoid-event-lanes", lanes);
         card.toggleClass("has-overlapping-label", labelOverlapped);
       }
-      if (inlineHabits) this.renderInlineHabits(timed, this.weekRoutines[index] ?? [], spans, minuteHeight);
+      const habitSpans = inlineHabits ? this.renderInlineHabits(timed, this.weekRoutines[index] ?? [], spans, minuteHeight) : [];
+      for (const gap of load.gaps) {
+        const start = clockMinutes(new Date(gap.start)), end = clockMinutes(new Date(gap.end));
+        if (start < from || end > to || (end - start) * minuteHeight < 23) continue;
+        const center = (start + end) / 2 - from;
+        const y = center * minuteHeight;
+        if (habitSpans.some(span => span.start < y + 11 && span.end > y - 11)) continue;
+        const label = timed.createDiv({ cls: "eventzoid-free-gap", text: overview.duration(gap.minutes) + " free" });
+        label.style.top = (center * 100 / duration) + "%";
+      }
     }
+    this.loadRow.hidden = !this.loads.some(el => el.textContent);
     this.updateToday();
     this.updateDayHighlights();
     this.eventLinks?.draw();
@@ -764,7 +791,7 @@ class EventZoidView extends ItemView {
   }
 
   renderInlineHabits(timed, entries, eventSpans, minuteHeight) {
-    if (!(minuteHeight > 0) || !entries.length) return;
+    if (!(minuteHeight > 0) || !entries.length) return [];
     const { from, to } = this.timeRange;
     const height = 18;
     const lastTop = Math.max(0, (to - from) * minuteHeight - height);
@@ -790,6 +817,7 @@ class EventZoidView extends ItemView {
       card.style.left = `calc(${(lane + inset) * 100 / lanes}% + 3px)`;
       card.style.width = `calc(${(1 - inset) * 100 / lanes}% - 6px)`;
     }
+    return spans;
   }
 
   weekHabitCard(parent, entry) {
@@ -1478,10 +1506,24 @@ class EventEditor {
     const form = (panel ?? dialog).createEl("form", { cls: "eventzoid-event-form" });
     const calendarChoice = isTask && !editingOccurrence
       ? this.taskCalendarPicker(form, calendarId ?? event?.taskCalendarId) : null;
+    let projectChoice;
+    const choices = calendarChoice && this.plugin.savedProjects?.filter(p =>
+      projects.stateOf(p) === "Active" || p.id === original?.projectId);
+    if (choices?.length) {
+      projectChoice = dropdown(form.createEl("label", { text: "Project" }));
+      projectChoice.createEl("option", { text: "No project", attr: { value: "" } });
+      for (const { id, title } of choices) {
+        projectChoice.createEl("option", { text: title, attr: { value: id } });
+      }
+      projectChoice.value = this.plugin.projects.find(original?.projectId)?.id ?? "";
+    }
     const { title, startDate, readFields, scheduleToggle } = this.eventFields(form, original ?? draft, {
       allowUnscheduled: isTask && !editingOccurrence, scheduled: event ? !event.taskUnscheduled : !unscheduled,
     });
-    const repeatGroup = !editingOccurrence && form.createDiv("eventzoid-event-repeat-fields");
+    const nested = event?.taskCalendarId && (event.parentTaskId ||
+      [...this.plugin.taskStore.entries.values()].some(child => child.parentId === event.shadowId));
+    if (nested) form.createEl("small", { cls: "eventzoid-muted", text: "Repeat is available on standalone tasks." });
+    const repeatGroup = !editingOccurrence && !nested && form.createDiv("eventzoid-event-repeat-fields");
     const repeats = repeatGroup ? this.repeatFields(repeatGroup, original, startDate) : null;
     if (scheduleToggle && repeatGroup) {
       const update = () => { repeatGroup.hidden = !scheduleToggle.checked; };
@@ -1509,6 +1551,7 @@ class EventEditor {
       }
       save.disabled = true;
       try {
+        if (projectChoice) fields.projectId = projectChoice.value;
         await this.plugin.saveShadow(event, scope, fields, repeat, false, calendarChoice?.value);
         dialog.close();
         // Editing the series from a future occurrence keeps the viewed week in place.
@@ -1720,7 +1763,7 @@ class EventInspector {
       attr: { id: "eventzoid-inspector-" + randomUUID(), "aria-label": "Event details and notes" },
     });
     this.panel.hidden = true;
-    this.addResizeHandle();
+    if (owner instanceof DayView || owner instanceof EventZoidView) this.addResizeHandle();
     const toolbar = this.panel.createDiv("eventzoid-inspector-toolbar");
     toolbar.createSpan({ text: "Event details" });
     this.closeButton = toolbar.createEl("button", {
@@ -1840,27 +1883,47 @@ class EventInspector {
 
   renderContext() {
     if (this.panel.hidden || this.disposed) return;
+    if (this.editingBullet?.id === this.event?.shadowId && this.editingBullet?.revision === this.contextRevision) return;
     this.context.empty();
     if (this.event?.source === "shadow") {
       const { shadowId, occurrence } = this.event;
       if (this.plugin.isTaskHidden(shadowId)) { this.hide(false); return; }
-      const current = this.plugin.getShadow(shadowId);
-      const day = civilDate(this.day);
-      this.event = current && visibleShadows([current], day, addDays(day, 1))
-        .map((candidate) => this.plugin.decorateLocalEvent(candidate))
-        .find((candidate) => !candidate.series || candidate.occurrence === occurrence);
+      const entry = this.plugin.taskStore?.entries.get(shadowId);
+      if (entry && !entry.record) {
+        this.event = this.plugin.unscheduledTaskEvent(entry);
+      } else {
+        const current = this.plugin.getShadow(shadowId);
+        const day = civilDate(this.day);
+        this.event = current && visibleShadows([current], day, addDays(day, 1))
+          .map((candidate) => this.plugin.decorateLocalEvent(candidate))
+          .find((candidate) => !candidate.series || candidate.occurrence === occurrence);
+      }
     }
     const event = this.event;
     if (!event) {
       this.context.createEl("p", { cls: "eventzoid-muted", text: "This event is no longer available." });
       return;
     }
+    const showFamily = event.taskCalendarId && this.owner.tab !== "tags";
+    if (showFamily && event.parentTaskId) this.renderParent(event.parentTaskId);
     const header = this.context.createDiv("eventzoid-sidebar-event");
     if (event.color) header.style.setProperty("--eventzoid-event-color", event.color);
     header.toggleClass("is-shadow", event.source === "shadow" && !event.taskCalendarId);
     header.toggleClass("is-task-event", Boolean(event.taskCalendarId));
-    header.createEl("h3", { text: event.title });
-    renderEventDetails(header, event);
+    header.createEl("h3", { text: event.taskLabel || event.title });
+    const managed = event.taskCalendarId && this.plugin.taskStore.entries.get(event.shadowId);
+    const editable = managed?.bullets && event.description?.trim() === managed.editableRecord.description?.trim();
+    renderEventDetails(header, event, editable ? () => this.renderBullets(header, managed) : null);
+    const project = managed && this.plugin.projects?.find(managed.editableRecord.projectId);
+    if (project) this.plugin.projects.shortcut(header, project);
+    if (event.series && managed?.history?.length) {
+      const history = header.createEl("details", { cls: "eventzoid-completions" });
+      history.createEl("summary", { text: "Completion history · " + managed.history.length });
+      for (const log of [...managed.history].reverse()) {
+        history.createDiv({ text: log.day + " · " + new Date(log.checkedAt).toLocaleString() });
+      }
+    }
+    if (event.tags?.length && event.taskCalendarId) this.plugin.renderTaskTags(header, event.tags);
     this.renderEventActions(header, event);
     if (event.seriesNoteKey) {
       this.renderNoteSection("This time", event.noteKey, "This occurrence");
@@ -1868,7 +1931,75 @@ class EventInspector {
     } else {
       this.renderNoteSection("Event notes", event.noteKey, "Event");
     }
-    if (event.taskCalendarId) this.renderSubtasks(event);
+    if (showFamily) this.renderSubtasks(event);
+  }
+
+  renderBullets(parent, entry) {
+    const id = entry.editableRecord.id;
+    const revision = this.contextRevision;
+    const expected = entry.bullets.map(b => b.text);
+    const list = parent.createDiv("eventzoid-bullets");
+    const values = expected.length ? expected : [""];
+    for (const [index, value] of values.entries()) {
+      const row = list.createDiv("eventzoid-bullet");
+      row.createSpan({ text: "•", attr: { "aria-hidden": "true" } });
+      const field = row.createEl("textarea", { attr: {
+        rows: "1", placeholder: "Add description…", "aria-label": "Description bullet " + (index + 1),
+      } });
+      field.value = value;
+      const session = { id, revision };
+      field.addEventListener("focus", () => { this.editingBullet = session; });
+      const save = async action => {
+        if (field.readOnly) return;
+        const text = field.value.replace(/[\r\n]+/g, " ");
+        if (this.editingBullet === session) this.editingBullet = null;
+        if (action === "save" && text === value) return;
+        field.readOnly = true;
+        try {
+          await this.plugin.taskStore.editBullet(id, expected, index, text, action);
+          await this.plugin.refreshTaskCalendars();
+          if (revision !== this.contextRevision || action === "save") return;
+          const target = action === "insert" ? index + 1 : Math.max(index - 1, 0);
+          const fields = this.context.querySelectorAll(".eventzoid-bullet textarea");
+          const next = fields[Math.min(target, fields.length - 1)];
+          next?.focus();
+          if (next) next.setSelectionRange(next.value.length, next.value.length);
+        } catch (error) {
+          field.readOnly = false;
+          this.editingBullet = session;
+          new Notice(error.message);
+          if (field.isConnected) field.focus();
+        }
+      };
+      field.addEventListener("blur", () => save("save"));
+      field.addEventListener("keydown", event => {
+        if (event.isComposing) return;
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          field.value = value;
+          field.blur();
+        } else if (event.key === "Enter") {
+          event.preventDefault();
+          save("insert");
+        } else if (event.key === "Backspace" && !field.value && expected.length) {
+          event.preventDefault();
+          save("remove");
+        }
+      });
+    }
+  }
+
+  renderParent(id) {
+    const entry = this.plugin.taskStore.entries.get(id);
+    if (!entry || !this.plugin.isTaskCalendarVisible(entry.calendar)) return;
+    const parent = this.plugin.relatedTaskEvent(entry, civilDate(this.day));
+    if (!parent) return;
+    const section = this.context.createEl("section", { cls: "eventzoid-subtasks eventzoid-parent-task",
+      attr: { "aria-label": "Parent task" } });
+    section.createEl("h4", { text: "Parent task" });
+    const list = section.createDiv("eventzoid-day-task-list");
+    new taskList.TaskList(this.owner, list, () => this.renderContext(), section,
+      { deferComposer: true, inspector: true, parentOnly: true }).render([parent], this.day);
   }
 
   renderSubtasks(event) {
@@ -1922,6 +2053,18 @@ class EventInspector {
           run: () => this.plugin.eventEditorFor(this.owner).confirmDeleteGoogleEvent(event),
         });
       }
+    }
+    if (event.taskCalendarId && !event.series && (!event.taskDone || event.taskCancelled)) {
+      actions.push({
+        icon: event.taskCancelled ? "undo-2" : "circle-slash",
+        label: event.taskCancelled ? "Restore task" : "Cancel task",
+        run: async () => {
+          try {
+            await this.plugin.taskStore.setCancelled(event.shadowId, !event.taskCancelled);
+            await this.plugin.refreshTaskCalendars();
+          } catch (error) { new Notice(error.message); }
+        },
+      });
     }
     if (event.source === "shadow") {
       const label = event.taskCalendarId ? "task event" : "shadow event";
@@ -2065,17 +2208,34 @@ module.exports = class EventZoidPlugin extends Plugin {
     this.llama = new LlamaClient();
     this.stateWrites = Promise.resolve();
     this.savedWorkspaces = workspaces.readWorkspaces(data.savedWorkspaces);
+    this.noteCompletions = data.noteCompletions ?? {};
     this.notes = new Map();
     this.noteEditors = new WeakMap();
     this.google = new GoogleCalendar(this.app.secretStorage);
     this.habits = new RoutineStore(this.app.vault, (path) => this.ensureNoteFolder(path));
     this.taskStore = new taskCalendars.TaskCalendarStore(this.app.vault, (path) => this.ensureNoteFolder(path), calendar,
-      () => this.app.plugins?.plugins?.["obsidian-tasks-plugin"]?.loadData?.());
+      () => ({ taskFormat: "dataview", automaticDates: true }));
+    this.stopped = false;
+    this.noteTasks = new noteTasks.NoteTasks(this.app, taskCalendars.taskText, () => {
+      if (this.stopped) return;
+      clearTimeout(this.inboxRefresh);
+      this.inboxRefresh = setTimeout(() => {
+        for (const day of this.dayViews()) day.refreshDone();
+        for (const { view } of this.app.workspace.getLeavesOfType(INBOX_VIEW_TYPE)) {
+          if (view instanceof InboxView && view.tab !== "upcoming") view.render();
+        }
+      }, 80);
+    });
+    const indexTasks = (file, cache, text) => this.noteTasks.index(file, cache, text)
+      .catch(error => console.error("EventZoid could not index", file.path, error));
 
     this.registerView(VIEW_TYPE, (leaf) => new EventZoidView(leaf, this));
     this.registerView(SCRATCH_VIEW_TYPE, (leaf) => new ScratchView(leaf, this));
     this.registerView(DAY_VIEW_TYPE, (leaf) => new DayView(leaf, this));
     this.registerView(INBOX_VIEW_TYPE, (leaf) => new InboxView(leaf, this));
+    this.projects = new projects.Projects(this, data.projects);
+    brainDump.register(this);
+    home.register(this);
     codexSessionsPrototype.registerCodexSessions(this);
     this.addCommand({ id: "open", name: "Open week view", callback: () => this.openWeek() });
     this.addCommand({ id: "scratch", name: "Open Memo", callback: () => this.openMode(SCRATCH_VIEW_TYPE) });
@@ -2106,14 +2266,25 @@ module.exports = class EventZoidPlugin extends Plugin {
 
     this.app.workspace.onLayoutReady(() => {
       this.app.workspace.detachLeavesOfType(LEGACY_NOTES_VIEW_TYPE);
-      for (const file of this.app.vault.getMarkdownFiles()) this.indexNote(file);
+      const files = this.app.vault.getMarkdownFiles();
+      for (const file of files) this.indexNote(file);
+      // Bound concurrent reads when opening a large vault.
+      const scan = async () => {
+        for (let i = 0; i < files.length && !this.stopped; i += 16) {
+          await Promise.all(files.slice(i, i + 16).map(file => indexTasks(file)));
+        }
+      };
+      void scan();
       this.redraw();
     });
     this.registerEvent(this.app.metadataCache.on("changed", (file, _data, cache) => {
+      indexTasks(file, cache, _data);
       if (this.indexNote(file, cache)) this.redraw();
     }));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
       if (!(file instanceof TFile)) return;
+      this.noteTasks.forget(file, oldPath);
+      if (file.extension === "md") indexTasks(file);
       const previous = this.notes.get(oldPath);
       this.notes.delete(oldPath);
       const isMarkdown = file.extension.toLowerCase() === "md";
@@ -2122,6 +2293,7 @@ module.exports = class EventZoidPlugin extends Plugin {
       if (previous || (isMarkdown && this.indexNote(file))) this.redraw();
     }));
     this.registerEvent(this.app.vault.on("delete", (file) => {
+      this.noteTasks.forget(file);
       if (this.notes.delete(file.path)) this.redraw();
     }));
     const refreshTasks = (file, oldPath) => {
@@ -2135,9 +2307,12 @@ module.exports = class EventZoidPlugin extends Plugin {
   }
 
   onunload() {
+    this.stopped = true;
+    clearTimeout(this.inboxRefresh);
     this.rescheduleDialog?.close();
     this.rescheduleDialog = null;
     this.reschedulePreview = null;
+    this.dumpModal?.close();
     this.workspaceManager?.dispose();
     this.google?.dispose();
   }
@@ -2148,17 +2323,18 @@ module.exports = class EventZoidPlugin extends Plugin {
 
   openDay(day, origin) { return this.openMode(DAY_VIEW_TYPE, origin, day); }
 
-  async openInbox({ focusTask = false } = {}) {
+  async openInbox({ focusTask = false, tag } = {}) {
     const workspace = this.app.workspace;
     const leaf = workspace.getLeavesOfType(INBOX_VIEW_TYPE)[0] ?? workspace.getRightLeaf(false);
     if (!leaf) return;
     if (leaf.getViewState().type !== INBOX_VIEW_TYPE) await leaf.setViewState({ type: INBOX_VIEW_TYPE, active: true });
     await workspace.revealLeaf(leaf);
-    if (focusTask) {
+    if (focusTask || tag) {
       await leaf.loadIfDeferred();
       if (leaf.view instanceof InboxView) {
         workspace.setActiveLeaf(leaf, { focus: false });
-        leaf.view.focusTaskInput();
+        if (tag) leaf.view.showTag(tag);
+        else leaf.view.focusTaskInput();
       }
     }
   }
@@ -2198,9 +2374,10 @@ module.exports = class EventZoidPlugin extends Plugin {
 
   async showEventNotes(event, day, leaf, trigger) {
     const view = leaf.view;
-    if (!(view instanceof EventZoidView || view instanceof DayView) || !view.contentEl.isConnected) return;
+    if (!(view instanceof EventZoidView || view instanceof DayView || view instanceof InboxView || view instanceof projects.ProjectsView || view instanceof home.HomeView)
+      || !view.contentEl.isConnected) return;
     view.eventInspector ??= new EventInspector(view);
-    view.eventInspector.setContext(event, day, trigger);
+    view.eventInspector.setContext(event, day ?? dateKey(new Date()), trigger);
   }
 
   rightNotePane(origin) {
@@ -2288,6 +2465,11 @@ module.exports = class EventZoidPlugin extends Plugin {
   }
 
   redraw() {
+    this.projects?.refresh();
+    for (const view of this.homeViews?.() ?? []) {
+      view.render();
+      view.eventInspector?.renderContext();
+    }
     if (this.isTaskHidden(this.rescheduleTaskId)) {
       this.reschedulePreview = null;
       this.rescheduleDialog?.close();
@@ -2308,11 +2490,12 @@ module.exports = class EventZoidPlugin extends Plugin {
       if (!(view instanceof InboxView)) continue;
       view.eventEditor?.closeHiddenTaskDialog();
       view.render();
+      view.eventInspector?.renderContext();
     }
   }
 
   reloadGoogle() {
-    return Promise.all([...this.weekViews(), ...this.dayViews()].map((view) => view.reloadGoogle()));
+    return Promise.all([...this.weekViews(), ...this.dayViews(), ...(this.homeViews?.() ?? [])].map((view) => view.reloadGoogle()));
   }
 
   clearGoogle() { this.reloadGoogle(); }
@@ -2556,22 +2739,35 @@ module.exports = class EventZoidPlugin extends Plugin {
 
   focusRescheduledEvent(event) {
     for (const view of [...this.weekViews(), ...this.dayViews()]) {
-      const card = [...view.contentEl.querySelectorAll("button[data-eventzoid-focus-key]")]
+      const card = [...view.contentEl.querySelectorAll("[data-eventzoid-focus-key]")]
         .find((button) => button.dataset.eventzoidFocusKey === event.noteKey);
       if (card) { card.focus({ preventScroll: true }); return; }
     }
     this.weekViews()[0]?.scroller?.focus({ preventScroll: true });
   }
 
+  renderTaskTags(parent, tags) {
+    const links = parent.createSpan("eventzoid-task-tags");
+    for (const tag of tags) {
+      const link = links.createEl("button", { cls: "eventzoid-task-tag", text: "#" + tag,
+        attr: { type: "button", title: "Show tasks tagged #" + tag } });
+      link.addEventListener("click", (click) => {
+        click.stopPropagation();
+        this.openInbox({ tag }).catch(() => new Notice("Could not open tagged tasks."));
+      });
+    }
+  }
+
   eventCard(parent, event, day, onClick, height = 0, dragGeometry = null) {
     const canDrag = !event.isReschedulePreview && this.canReschedule(event) && (event.allDay || dragGeometry);
     const resize = Boolean(canDrag && !event.allDay && dragGeometry?.parent && dragGeometry.minuteHeight > 0);
     const frame = resize ? parent.createDiv("eventzoid-event-frame") : null;
-    const card = (frame ?? parent).createEl(event.isReschedulePreview ? "div" : "button", {
+    const tagged = (event.taskCalendarId || event.noteTask) && event.tags?.length && !event.isReschedulePreview;
+    const card = (frame ?? parent).createEl(event.isReschedulePreview || tagged ? "div" : "button", {
       cls: "eventzoid-event " + (event.allDay ? "eventzoid-pill" : "eventzoid-card")
         + (event.isReschedulePreview ? " is-reschedule-preview" : ""),
       attr: event.isReschedulePreview ? { "aria-hidden": "true" } :
-        { type: "button", "aria-label": event.title, title: event.title + " · " + event.calendar,
+        { ...(tagged ? { role: "group", tabindex: "-1" } : { type: "button" }), "aria-label": event.title, title: event.title + " · " + event.calendar,
           "data-eventzoid-focus-key": event.noteKey ?? event.key ?? "" },
     });
     card.toggleClass("is-shadow", event.source === "shadow" && !event.taskCalendarId);
@@ -2579,11 +2775,15 @@ module.exports = class EventZoidPlugin extends Plugin {
     card.toggleClass("is-task-done", Boolean(event.taskDone));
     if (event.color) card.style.setProperty("--eventzoid-event-color", event.color);
     const copy = card.createSpan("eventzoid-event-copy");
-    copy.createSpan({ cls: "eventzoid-event-title", text: event.title });
+    if (tagged) {
+      copy.createEl("button", { cls: "eventzoid-event-title", text: event.taskLabel || event.title,
+        attr: { type: "button", "aria-label": event.title } });
+      this.renderTaskTags(copy, event.tags);
+    } else copy.createSpan({ cls: "eventzoid-event-title", text: event.title });
     if (height >= 31) {
       copy.createSpan({ cls: "eventzoid-event-time", text: clock(event.startMs) + "–" + clock(event.endMs) });
     }
-    const count = this.notesForCard(event, day).length;
+    const count = event.noteTask ? 0 : this.notesForCard(event, day).length;
     if (count) {
       card.setAttribute("aria-description", count + (count === 1 ? " event note" : " event notes"));
       const badge = card.createSpan({ cls: "eventzoid-note-count", attr: { "aria-hidden": "true" } });
@@ -2810,6 +3010,8 @@ module.exports = class EventZoidPlugin extends Plugin {
         assistModel: this.assistModel,
         assistSettings: this.assistSettings,
         savedWorkspaces: this.savedWorkspaces,
+        projects: this.savedProjects,
+        noteCompletions: this.noteCompletions,
       };
       await update(state);
       await this.saveData(state);
@@ -2823,6 +3025,8 @@ module.exports = class EventZoidPlugin extends Plugin {
       this.assistModel = state.assistModel;
       this.assistSettings = state.assistSettings;
       this.savedWorkspaces = state.savedWorkspaces;
+      this.savedProjects = state.projects;
+      this.noteCompletions = state.noteCompletions;
       this.redraw();
     });
     this.stateWrites = write.catch(() => {});
@@ -2871,8 +3075,11 @@ module.exports = class EventZoidPlugin extends Plugin {
   decorateLocalEvent(event) {
     const entry = this.taskStore?.entries.get(event.shadowId);
     if (!entry) return event;
-    return { ...event, taskCalendarId: entry.calendar.id, calendar: entry.calendar.name, parentTaskId: entry.parentId,
-      color: entry.calendar.color, taskDone: /^[xX]$/.test(entry.status),
+    const { text, tags } = taskCalendars.taskText(event.title);
+    const logged = event.series && entry.history?.length;
+    const taskDone = logged ? entry.history.some(item => item.day === event.occurrence) : /^[xX]$/.test(entry.status);
+    return { ...event, taskLabel: text, tags, taskCalendarId: entry.calendar.id, calendar: entry.calendar.name, parentTaskId: entry.parentId,
+      color: entry.calendar.color, taskDone: taskDone || entry.status === "-", taskCancelled: entry.status === "-",
       taskInProgress: entry.inProgress, taskTreeDone: entry.treeDone };
   }
 
@@ -2886,9 +3093,61 @@ module.exports = class EventZoidPlugin extends Plugin {
   }
 
   unscheduledTaskEvent(entry) {
-    const { id, title } = entry.editableRecord;
-    return this.decorateLocalEvent({ title, shadowId: id, noteKey: JSON.stringify(["shadow", id]),
+    const { id, title, description, location } = entry.editableRecord;
+    return this.decorateLocalEvent({ title, description, location, shadowId: id, noteKey: JSON.stringify(["shadow", id]),
       source: "shadow", taskUnscheduled: true, allDay: false, series: false });
+  }
+
+  *taskTagSources() {
+    for (const entry of this.taskStore.entries.values()) {
+      if (!this.isTaskCalendarVisible(entry.calendar)) continue;
+      const { title } = entry.editableRecord;
+      yield { entry, tags: taskCalendars.taskText(title).tags };
+      // An individually edited occurrence can have its own title and tags.
+      for (const [occurrence, fields] of Object.entries(entry.record?.exceptions ?? {})) {
+        if (!fields?.title || fields.title === title) continue;
+        const day = civilDate(fields.start?.slice(0, 10));
+        if (day) yield { entry, tags: taskCalendars.taskText(fields.title).tags, occurrence, day };
+      }
+    }
+  }
+
+  taskTagNames() {
+    const names = new Map();
+    for (const { tags } of this.taskTagSources()) {
+      for (const tag of tags) names.set(tag.toLowerCase(), tag);
+    }
+    for (const { tags } of this.noteTasks?.events() ?? []) {
+      for (const tag of tags) names.set(tag.toLowerCase(), tag);
+    }
+    return [...names.values()].sort((a, b) => a.localeCompare(b));
+  }
+
+  taggedTasks(tag = "") {
+    const today = new Date();
+    const matches = (name) => !tag || name.toLowerCase() === tag.toLowerCase();
+    const tasks = new Map();
+    for (const { entry, tags, occurrence, day } of this.taskTagSources()) {
+      if (tasks.has(entry) || !tags.some(matches)) continue;
+      if (occurrence) {
+        const event = visibleShadows([entry.record], day, addDays(day, 1)).find((item) => item.occurrence === occurrence);
+        if (event) tasks.set(entry, { ...this.decorateLocalEvent(event), relatedDay: dateKey(day) });
+      } else {
+        const task = this.relatedTaskEvent(entry, today);
+        if (task?.tags.some(matches)) tasks.set(entry, task);
+        else if (entry.record) {
+          // Look past skipped or renamed occurrences for a matching series member.
+          const first = civilDate(entry.record.start.slice(0, 10));
+          const after = addDays(first, 7 * (1 + Object.keys(entry.record.exceptions ?? {}).length));
+          const event = visibleShadows([entry.record], first, after).find((item) => taskCalendars.taskText(item.title).tags.some(matches));
+          if (event) tasks.set(entry, { ...this.decorateLocalEvent(event), relatedDay: dateKey(new Date(event.startMs)) });
+        }
+      }
+    }
+    for (const event of this.noteTasks?.events() ?? []) {
+      if (event.tags.some(matches)) tasks.set(event.shadowId, event);
+    }
+    return [...tasks.values()];
   }
 
   inboxTasks() {
@@ -2901,7 +3160,7 @@ module.exports = class EventZoidPlugin extends Plugin {
         if (event) tasks.push(event);
       }
     }
-    return tasks;
+    return tasks.concat(Array.from(this.noteTasks?.events() ?? []));
   }
 
   upcomingTasks(today, dayCount) {
@@ -2912,7 +3171,13 @@ module.exports = class EventZoidPlugin extends Plugin {
     const entries = [...this.taskStore.entries.values()].filter(({ calendar }) => this.isTaskCalendarVisible(calendar));
     const scheduled = entries.filter(({ record }) => record);
     const display = (event) => ({ ...this.decorateLocalEvent(event), relatedDay: dateKey(new Date(event.startMs)) });
-    const overdue = scheduled.map(({ record }) => latestOverdueTask(record, today)).filter(Boolean)
+    const overdue = scheduled.map(({ record, pending, history }) => {
+      if (!history || !record.repeat || record.repeat.type === "none") return latestOverdueTask(record, today);
+      if (!pending || pending.date >= todayKey) return null;
+      const date = civilDate(pending.date);
+      return visibleShadows([record], date, addDays(date, 1)).find(event =>
+        event.occurrence === pending.day && event.endMs <= from);
+    }).filter(Boolean)
       .sort((a, b) => a.startMs - b.startMs || a.title.localeCompare(b.title)).map(display);
     for (const event of visibleShadows(scheduled.map(({ record }) => record), today, after)
       .sort((a, b) => a.startMs - b.startMs || a.title.localeCompare(b.title))) {
@@ -2966,6 +3231,12 @@ module.exports = class EventZoidPlugin extends Plugin {
   relatedTaskEvent(entry, date) {
     const { record } = entry;
     if (!record) return this.unscheduledTaskEvent(entry);
+    if (entry.pending) {
+      const current = civilDate(entry.pending.date);
+      const event = visibleShadows([record], current, addDays(current, 1))
+        .find(item => item.occurrence === entry.pending.day);
+      if (event) return { ...this.decorateLocalEvent(event), relatedDay: entry.pending.date };
+    }
     const anchor = civilDate(record.start.slice(0, 10));
     if (!anchor) return null;
     const until = civilDate(record.repeat?.until);
@@ -2984,9 +3255,27 @@ module.exports = class EventZoidPlugin extends Plugin {
     await this.app.workspace.openLinkText(entry.calendar.file.path + "#^eventzoid-" + id, "", true);
   }
 
-  async setTaskChecked(id, done) {
-    const api = this.app.plugins?.plugins?.["obsidian-tasks-plugin"]?.apiV1;
-    await this.taskStore.setChecked(id, done, api?.executeToggleTaskDoneCommand?.bind(api));
+  async setNoteChecked(event, done) {
+    await this.noteTasks.toggle(event.noteTask, done);
+    const key = overview.noteIdentity(event);
+    try {
+      await this.queueSave(state => {
+        state.noteCompletions = { ...state.noteCompletions };
+        if (done) state.noteCompletions[key] = dateKey(new Date());
+        else delete state.noteCompletions[key];
+      });
+    } catch { new Notice("Checkbox updated, but its completion date could not be saved."); }
+  }
+
+  async openCompletedSource(row) {
+    try {
+      if (row.source) await this.noteTasks.open(row.source);
+      else await this.openTaskSource(row.id);
+    } catch (error) { new Notice(error.message); }
+  }
+
+  async setTaskChecked(id, done, occurrence) {
+    await this.taskStore.setChecked(id, done, null, occurrence);
     await this.refreshTaskCalendars();
   }
 
@@ -3034,7 +3323,12 @@ module.exports = class EventZoidPlugin extends Plugin {
   }
 
   async createTask(fields, { calendarId, repeat = readRepeat(null), parentId = null, id = randomUUID(), placement = null }) {
-    await this.taskStore.import(calendarId, [{ id, ...shadowFields(fields), repeat, exceptions: {} }], parentId, placement);
+    const record = { id, ...shadowFields(fields), repeat, exceptions: {} };
+    if (fields.projectId) {
+      if (!this.projects.find(fields.projectId)) throw new Error("Choose an existing project.");
+      record.projectId = fields.projectId;
+    }
+    await this.taskStore.import(calendarId, [record], parentId, placement);
     return this.refreshTaskCalendars();
   }
 
@@ -3047,7 +3341,12 @@ module.exports = class EventZoidPlugin extends Plugin {
         return { ...series, exceptions: { ...series.exceptions, [event.occurrence]: shadowFields(fields) } };
       }
       const exceptions = repeat.type !== "none" ? series.exceptions ?? {} : {};
-      return { id: series.id, ...shadowFields(fields), repeat, exceptions };
+      const next = { id: series.id, ...shadowFields(fields), repeat, exceptions };
+      if (fields.projectId !== undefined) {
+        if (fields.projectId && !this.projects.find(fields.projectId)) throw new Error("Choose an existing project.");
+        next.projectId = fields.projectId;
+      }
+      return next;
     });
   }
 

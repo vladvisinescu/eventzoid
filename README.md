@@ -29,8 +29,8 @@ Task events are saved in the vault. To move Google events, enable write access f
 
 ## Calendar and notes
 
-- Use **Calendars → New task calendar** to create a named, colored calendar such as Personal or Work. Each calendar is a Markdown note under `EventZoid Tasks/`; its checkboxes use your Obsidian Tasks format. Update visibility and colors in **Calendars**, or use the file button to open the note.
-- Set a task calendar to **Private** in **Calendars** to hide it from Week and Day. The eye button next to **Assist** shows or hides all private calendars for the current session. Their source notes and Obsidian Tasks still show the original tasks.
+- Use **Calendars → New task calendar** to create a named, colored calendar such as Personal or Work. Each calendar is a Markdown note under `EventZoid Tasks/`; its checkboxes use Markdown with inline date fields. EventZoid works with the Obsidian Tasks plugin disabled. Update visibility and colors in **Calendars**, or use the file button to open the note.
+- Set a task calendar to **Private** in **Calendars** to hide it from Week and Day. The eye button next to **Assist** shows or hides all private calendars for the current session. Their source notes still show the original tasks.
 - Double-click an empty timed slot, or use **New task event** in the toolbar to create a timed or all-day task. Edit a task to change its calendar. Dotted edges identify task events. Repeating events support daily and weekly patterns and can be edited per occurrence or as a whole series.
 - **Calendars → Import shadow events** moves existing shadow events into a task calendar you choose. Series, occurrence edits and linked notes carry over.
 - Click an event to show its details and notes alongside the calendar in Week or Day. Drag the divider to resize the sidebar. Recurring events have **Series** notes shared by every occurrence and **This time** notes for one session. Open a note or click **+ Note** to edit it in a split to the right. When there is already a split to the right, each note gets its own tab there. Use the trash icon to move a file to Trash. Date-only notes are available in **Day**.
@@ -39,17 +39,35 @@ Task events are saved in the vault. To move Google events, enable write access f
 - Week dims events after they end by default. Change this with **Calendars → Dim past events**.
 - Choose **Weather location** in the week toolbar and search for a city. Forecast icons appear next to dates covered by Open-Meteo. Click an icon for the high, low, chance of precipitation, and maximum wind.
 
+## Home and Brain dump
+
+Open **EventZoid: Open Home** or the house ribbon icon for today’s task, event and remaining habit counts. Select a count to open Day. Home also shows pinned projects and the next five timed items. Home is an optional tab.
+
+Use **EventZoid: Brain dump** (default **Cmd+Shift+B** on Mac or **Ctrl+Shift+B** elsewhere) or the button in Home. Type or paste one task per line. Blank lines are ignored. Tab and Shift+Tab indent and outdent. Spaces and tabs work with nested lists. **Cmd+Enter** or **Ctrl+Enter** saves the entire batch to Inbox. Escape keeps a draft in memory until the plugin unloads. No date or project is assigned. Storage uses a visible non-private calendar named Inbox, otherwise the first visible non-private calendar. EventZoid creates an Inbox calendar if necessary.
+
+Week shows the planned time per day, gaps with room for labels and a clock line across the current week. Overlapping intervals count once. All-day and cancelled events are excluded. The summary measures calendar time, not time worked.
+
 ## Day dashboard
 
 Run **EventZoid: Open Day**, use the Day ribbon icon, or click a date number in Week. The date open in Day has a purple badge in Week. If it is today, the purple ring surrounds the Today badge. EventZoid creates a journal for that date in `EventZoid Days/`. **New memo** opens a blank memo in Memo view and puts the cursor in its editor.
 
-Write directly under **Journal**. Obsidian saves your edits to the dashboard Markdown file. Use **Work hours → Habits → Add habit** from Day or Week to create a habit starting on the selected date. Choose the weekdays and add exact times or named windows, or use **Any time**. Add an optional **Label** to group it with other habits in Day.
+Write directly under **Journal**. Obsidian saves your edits to the dashboard Markdown file. Use **New habit** in Day or **Work hours → Habits → Add habit** from Day or Week to create a habit starting on the selected date. Choose the weekdays and add exact times or named windows, or use **Any time**. Add an optional **Label** to group it with other habits in Day.
 
-All-day Google and legacy shadow events appear above **Habits**. The **Tasks** section below Habits shows timed and all-day tasks on the selected date. Create, edit or check off tasks there, or open a task's details to reschedule it, delete it or jump to its Markdown checkbox. A repeating EventZoid series shares one checkbox.
+All-day Google and legacy shadow events appear above **Habits**. The **Tasks** section below Habits shows timed and all-day tasks on the selected date. Create, edit or check off tasks there, or open a task's details to reschedule it, delete it or jump to its Markdown checkbox. Only standalone tasks can repeat. Completing a recurring task logs the occurrence in its metadata and advances the same checkbox to the next open date. Past completions are visible in the sidebar. Ordinary tasks support cancellation and restoring from the sidebar. Managed tasks use automatic creation, completion and cancellation dates.
 
 Use a task’s tree button in Day to add a subtask, move it under another task in the same calendar, or make it top level. Subtasks use native indented checkboxes and appear under the parent in Day, even when scheduled for another day or left unscheduled. Use the chevron to collapse the branch.
 
-Open **EventZoid Inbox** from the ribbon or command palette to see unscheduled tasks in the right sidebar. Use **Schedule task** when editing a task to give it a date or move it back to Inbox.
+**Done today** at the bottom of Day starts collapsed and follows the selected date. It includes unscheduled tasks, tasks planned for other days and recurring check-ins on the day they were logged. Click a row to open the source. EventZoid remembers the completion date of Inbox checkboxes from ordinary notes without adding anything to the note. Moving, renaming or rewriting these lines can break that association. External checkmarks need an explicit completion date to appear.
+
+### Quick add and task views
+
+- **New task** focuses the inline task composer. Task scheduling supports a time range, daily or weekly repeats and an optional end date. **New habit** opens a separate dialog for the selected day with a name, description, label, weekdays and time slots. The task draft stays in place. Missed habits stay unchecked on that day. Unfinished recurring tasks can appear in Overdue.
+- Inbox also includes Markdown checkboxes from regular notes. Click a title to jump to the source line. Checking or reopening a row changes only the checkbox marker. EventZoid skips managed calendar notes during discovery and adds no metadata to regular notes.
+- Press **Shift+Enter** after the title to add a description. Press it again for another line. **Enter** saves the task. Each line becomes a direct child bullet in the calendar note. Edit a bullet in the details sidebar, press Enter to insert another or press Backspace on an empty bullet to remove it. The checkbox stays on one line.
+- Use the controls below the title to schedule, tag or choose a calendar. The start and end clocks sit below **No date**. Picking a time without a date selects today. A positioned draft inherits its anchor's calendar. **Weekend** picks the next Saturday, including today. Change it to Sunday under **Work hours → General → Weekend shortcut** and save the schedule.
+- Type in **Tags** to filter existing task tags. Use the up and down arrows and **Enter** to select a result or **Enter** to create a tag when nothing matches. Backspace in the empty field removes the last tag. You can also write `#tags` in the title.
+- Open **EventZoid Inbox** to switch between **Inbox**, **Upcoming** and **Tags**. Clicking a tag on a task opens a flat list of matches from regular notes and visible task calendars, including completed and unscheduled tasks. Each matching checkbox appears once.
+- Click a task to open details. A parent above the task card links to its own details. The pencil still opens the editor. Choose **No date** in quick add or turn off **Schedule task** in the editor to leave a task in Inbox.
 
 Use **Work hours → Habits → Habit placement** or **Calendars → Habit placement** in Week to choose **Day header**, **Inline in calendar**, or **Hidden**. Inline habits sit at their scheduled time or the start of their time window, and **Any time** habits stay in the header. Check off habits in Day.
 
@@ -58,6 +76,18 @@ Under **Work hours → General**, **Time windows** sets the shared hours for Mor
 Use the pencil on a habit row to rename the habit, change its label, weekdays, or timing, or to archive or delete it. **Work hours → Habits** lists all available habits with individual **Edit**, **Archive** and **Delete** buttons. Schedule edits start on the selected date and apply until the next existing schedule change. **Archive** stops the habit from the selected date and keeps earlier days and their check-ins. **Delete** permanently removes the habit and all its check-ins from every day. To delete an archived habit, open a day from before it was archived.
 
 Checking a habit slot records the date and time you clicked. Unchecking clears that timestamp, and checking again saves a fresh one. Habit definitions live in `EventZoid Habits/routines.json`, with a separate log per tracked date in `EventZoid Habits/Logs/`.
+
+## Projects
+
+Open **EventZoid: Open Projects** from the command palette or use the folder icon on the ribbon. The panel docks on the right, so it can stay visible beside Day or Week.
+
+- **New project** needs just a title. The description and **Tracker link** are optional. Paste a web link to an epic, board or learning plan. The link opens in your browser. EventZoid never syncs with the tracker.
+- Search projects by title or description. Pinned projects come first. Select a title to see the full description and assigned tasks.
+- Change **Status** to **Parked** to remove a project from active lists and clear its pin. Set **Resurface on** to bring it back on a future date, or leave it blank until you reactivate it. **Finished** projects stay in the searchable archive. Existing assignments and dates stay intact in either state.
+- **Pin to Day** keeps up to three projects above Tasks on every day. Click a title to see the full description and assigned tasks from visible calendars. Click the arrow or domain to open the tracker.
+- The pie after each project title in Projects and Day shows the share of assigned tasks checked off across all dates. Hover for the percentage and count. Each assigned checkbox counts once, including subtasks and recurring tasks. Cancelled tasks and hidden calendars are excluded.
+- Choose **Project** in the task composer or change it in the task editor. Each managed task can belong to one project, independently of its calendar, tags and parent. A recurring task belongs to the same project across occurrences. Select the project title in task details to open its description and task list. Habits and ordinary note checkboxes stay separate.
+- Use the pencil to edit or delete a project. Deletion leaves its tasks in place and they appear unassigned. Project records live in the vault’s EventZoid plugin data. Managed tasks store a project ID in their existing metadata.
 
 ## Memo
 

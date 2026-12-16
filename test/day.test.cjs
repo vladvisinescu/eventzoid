@@ -12,22 +12,29 @@ class TFile {
   constructor(path, data) { this.path = path; this.data = data; }
 }
 class MarkdownView {
-  constructor(leaf) { this.app = leaf.app; }
+  constructor(leaf) { this.app = leaf.app; this.leaf = leaf; }
   async onOpen() {}
   async setState({ file }) { this.file = this.app.vault.getAbstractFileByPath(file); }
   async onClose() {}
 }
 const obsidian = () => ({ MarkdownView, TFile, setIcon() {} });
+const hours = { exports: {} };
+new Function("require", "module", "calendar", "habits", "pickers", fs.readFileSync(path.join(__dirname, "../src/hours.js"), "utf8"))(
+  name => name === "obsidian" ? obsidian() : require(name), hours, calendar, habits,
+  { createPickerField: row => row.createEl("input") },
+);
 const taskList = { exports: {} };
 class TaskComposer {
+  input = { focus() { this.focused = true; } };
+  form = { scrollIntoView() {} };
   park() {}
   render() {}
 }
 new Function("require", "module", "calendar", "taskComposer", fs.readFileSync(path.join(__dirname, "../src/task-list.js"), "utf8"))(
   obsidian, taskList, calendar, { TaskComposer },
 );
-new Function("require", "module", "calendar", "habits", "journal", "hours", "pickers", "taskList", source)(
-  obsidian, day, calendar, habits, journal, {}, {}, taskList.exports,
+new Function("require", "module", "calendar", "habits", "journal", "hours", "pickers", "taskList", "overview", source)(
+  obsidian, day, calendar, habits, journal, hours.exports, {}, taskList.exports, { showDone() {} },
 );
 const { DayView, ensureDayDashboard } = day.exports;
 
@@ -103,6 +110,11 @@ test("Day groups habits by label and keeps unlabeled habits together", () => {
   const date = "2026-12-10";
   class Element {
     constructor(tag, options = {}) { this.tag = tag; this.options = options; this.children = []; }
+    focus() { this.focused = true; }
+    showModal() { this.open = true; }
+    close() { this.open = false; this.events.close(); }
+    remove() { this.isConnected = false; }
+    setAttribute(name, val) { (this.options.attr ??= {})[name] = val; }
     contains() { return false; }
     empty() { this.children = []; }
     createEl(tag, options) {
@@ -143,6 +155,11 @@ test("Day lists timed and all-day tasks below Habits and manages them in place",
       this.isConnected = true;
       this.style = { setProperty() {} };
     }
+    focus() { this.focused = true; }
+    showModal() { this.open = true; }
+    close() { this.open = false; this.events.close(); }
+    remove() { this.isConnected = false; }
+    setAttribute(name, val) { (this.options.attr ??= {})[name] = val; }
     contains() { return false; }
     empty() { this.children = []; }
     addClass() {}
@@ -187,7 +204,7 @@ test("Day lists timed and all-day tasks below Habits and manages them in place",
   view.loadedDay = view.key = dayKey;
   view.renderAllDayEvents();
   const sections = view.sections.children.map(({ options }) => options.attr["aria-label"]);
-  assert.deepEqual(sections, ["Daily notes", "All-day events", "Habits", "Tasks"]);
+  assert.deepEqual(sections, ["Daily notes", "All-day events", "Habits", "Projects", "Tasks", "Completed tasks"]);
   assert.equal(view.sections.children[0].children.some(({ tag }) => tag === "h3"), false);
   assert.equal(view.allDaySection.hidden, true);
   const firstNode = view.taskList.children[0];
@@ -205,11 +222,39 @@ test("Day lists timed and all-day tasks below Habits and manages them in place",
   await check.events.change();
   assert.equal(view.taskList.children[0].children[1].children[0].children[0].children[0].children[0].checked, true);
   editTask.events.click();
-  const taskToolbar = view.sections.children.at(-1).children[0];
+  const taskToolbar = view.sections.children.at(-2).children[0];
   assert.equal(view.newButton.options.cls, "eventzoid-cta");
   assert.equal(taskToolbar.children[1].options.cls, "eventzoid-cta is-compact");
   taskToolbar.children[1].events.click();
-  assert.deepEqual(actions, [["complete", "timed", true], ["edit", "Meet Alex"], ["new"]]);
+  const draft = view.taskRows.bottomComposer.input;
+  assert.equal(draft.focused, true);
+  draft.value = "Keep this task draft";
+  view.leaf.view = view;
+  let created;
+  plugin.habits = {
+    async listHabits() { return []; }, async getWindows() { return []; },
+    async add(fields) { created = fields; },
+  };
+  await view.sections.children[2].children[0].children[1].events.click();
+  const dialog = view.routineDialog;
+  assert.equal(dialog.open, true);
+  assert.equal(dialog.options.attr["aria-label"], "New habit");
+  const form = dialog.children.find(el => el.tag === "form");
+  const [name, description, label] = form.children;
+  assert.equal(name.children[0].focused, true);
+  name.children[0].value = "Stretch";
+  description.value = "After breakfast";
+  label.children[0].value = "Morning";
+  await form.events.submit({ preventDefault() {} });
+  assert.equal(created.day, dayKey);
+  assert.equal(created.name, "Stretch");
+  assert.equal(created.description, "After breakfast");
+  assert.equal(created.label, "Morning");
+  assert.deepEqual(created.weekdays, [0,1,2,3,4,5,6]);
+  assert.equal(created.slots[0].time, null);
+  assert.equal(view.routineDialog, null);
+  assert.equal(draft.value, "Keep this task draft");
+  assert.deepEqual(actions, [["complete", "timed", true], ["edit", "Meet Alex"]]);
   view.taskRows.collapsedTasks.add(events.find((event) => event.shadowId === "all-day").noteKey);
   view.renderAllDayEvents();
   const [collapsed] = view.taskList.children;

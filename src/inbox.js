@@ -1,4 +1,5 @@
 const { ItemView, setIcon } = require("obsidian");
+const { randomUUID } = require("node:crypto");
 const { civilDate, civilIndex, startOfDay } = calendar;
 const { TaskList } = taskList;
 
@@ -21,28 +22,44 @@ class InboxView extends ItemView {
     this.contentEl.empty();
     this.contentEl.addClass("eventzoid-day-view", "eventzoid-inbox-view");
     const toolbar = this.contentEl.createDiv("eventzoid-day-section-toolbar");
-    const heading = toolbar.createDiv("eventzoid-inbox-heading");
-    heading.createEl("h3", { text: "Inbox" });
-    this.upcomingButton = heading.createEl("button", {
-      cls: "eventzoid-inbox-upcoming-toggle eventzoid-task-text-action", attr: { type: "button", "aria-pressed": "false" },
+    const nav = toolbar.createDiv({ cls: "eventzoid-inbox-tabs", attr: { role: "tablist", "aria-label": "Task views" } });
+    const id = "eventzoid-inbox-" + randomUUID();
+    this.tabs = ["Inbox", "Upcoming", "Tags"].map((text, index) => {
+      const key = text.toLowerCase();
+      const tabId = id + "-" + key;
+      const button = nav.createEl("button", { text, attr: {
+        type: "button", role: "tab", id: tabId, "aria-controls": tabId + "-panel",
+      } });
+      const panel = this.contentEl.createDiv({ cls: "eventzoid-inbox-scroll", attr: {
+        role: "tabpanel", id: tabId + "-panel", "aria-labelledby": tabId,
+      } });
+      button.addEventListener("click", () => this.selectTab(key));
+      button.addEventListener("keydown", (event) => {
+        const count = this.tabs.length;
+        const keys = { ArrowRight: (index + 1) % count, ArrowLeft: (index + count - 1) % count, Home: 0, End: count - 1 };
+        if (!Object.hasOwn(keys, event.key)) return;
+        event.preventDefault();
+        const next = this.tabs[keys[event.key]];
+        this.selectTab(next.key);
+        next.button.focus();
+      });
+      return { button, panel, key };
     });
-    setIcon(this.upcomingButton.createSpan({ attr: { "aria-hidden": "true" } }), "calendar-days");
-    this.upcomingButton.createSpan({ text: "Upcoming" });
-    this.upcomingButton.addEventListener("click", () => this.setUpcoming(!this.upcoming));
-    this.newTaskButton = toolbar.createEl("button", { cls: "eventzoid-cta is-compact", attr: { type: "button" } });
+    [this.inboxPanel, this.upcomingPanel, this.tagPanel] = this.tabs.map(({ panel }) => panel);
+    this.newTaskButton = toolbar.createEl("button", { cls: "eventzoid-cta is-compact", attr: { type: "button", "aria-label": "New task" } });
     setIcon(this.newTaskButton.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     this.newTaskButton.createSpan({ text: "New task" });
-    this.newTaskButton.addEventListener("click", () => this.plugin.eventEditorFor(this).editEvent(null, "series", null, null, { unscheduled: true }));
-    this.inboxPanel = this.contentEl.createDiv("eventzoid-inbox-scroll");
+    this.newTaskButton.addEventListener("click", () => this.taskRows.startDraft());
     const active = this.inboxPanel.createDiv("eventzoid-inbox-active");
     const list = active.createDiv("eventzoid-day-task-list");
     const completed = this.inboxPanel.createDiv({
       cls: "eventzoid-day-task-list eventzoid-inbox-completed", attr: { role: "region", "aria-label": "Completed tasks" },
     });
     this.taskRows = new TaskList(this, list, () => this.render(), active, { completed });
-    this.upcomingPanel = this.contentEl.createDiv({
-      cls: "eventzoid-inbox-scroll eventzoid-upcoming", attr: { role: "region", "aria-label": "Upcoming tasks" },
-    });
+    this.upcomingPanel.addClass("eventzoid-upcoming");
+    this.tagFilters = this.tagPanel.createDiv({ cls: "eventzoid-tag-filters", attr: { role: "group", "aria-label": "Filter by tag" } });
+    this.tagRows = new TaskList(this, this.tagPanel.createDiv("eventzoid-day-task-list"), () => this.render(),
+      this.tagPanel, { deferComposer: true, flat: true });
     this.upcomingGroups = new Map();
     this.dayCount = PAGE_DAYS;
     this.overdue = this.createUpcomingGroup();
@@ -58,20 +75,44 @@ class InboxView extends ItemView {
       const next = [...this.upcomingGroups.values()][last]?.heading;
       next?.focus();
     });
-    this.setUpcoming(false);
+    this.selectTab("inbox");
   }
 
-  setUpcoming(upcoming) {
-    this.upcoming = upcoming;
-    this.upcomingButton.setAttribute("aria-pressed", String(upcoming));
-    this.inboxPanel.hidden = upcoming;
-    this.newTaskButton.hidden = upcoming;
-    this.upcomingPanel.hidden = !upcoming;
+  selectTab(key) {
+    this.eventInspector?.hide(false);
+    this.tab = key;
+    for (const { key: name, button, panel } of this.tabs) {
+      panel.hidden = name !== key;
+      button.tabIndex = name === key ? 0 : -1;
+      button.setAttribute("aria-selected", String(name === key));
+    }
+    this.newTaskButton.hidden = key !== "inbox";
     this.render();
   }
 
+  showTag(tag) {
+    this.selectedTag = tag.toLowerCase();
+    this.selectTab("tags");
+    this.tagPanel.scrollTop = 0;
+    this.tagFilters.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+  }
+
+  renderTags() {
+    this.tagFilters.empty();
+    const tags = this.plugin.taskTagNames();
+    if (!tags.some((tag) => tag.toLowerCase() === this.selectedTag)) this.selectedTag = "";
+    for (const tag of ["", ...tags]) {
+      const button = this.tagFilters.createEl("button", {
+        text: tag ? "#" + tag : "All tags",
+        attr: { type: "button", "aria-pressed": String(tag.toLowerCase() === this.selectedTag) },
+      });
+      button.addEventListener("click", () => this.showTag(tag));
+    }
+    this.tagRows.render(this.plugin.taggedTasks(this.selectedTag));
+  }
+
   focusTaskInput() {
-    if (this.upcoming) this.setUpcoming(false);
+    this.selectTab("inbox");
     this.taskRows?.bottomComposer.input.focus();
   }
 
@@ -140,11 +181,13 @@ class InboxView extends ItemView {
   }
 
   render() {
-    if (this.upcoming) this.renderUpcoming();
+    if (this.tab === "tags") this.renderTags();
+    else if (this.tab === "upcoming") this.renderUpcoming();
     else this.taskRows?.render(this.plugin.inboxTasks());
   }
 
   async onClose() {
+    this.eventInspector?.dispose();
     this.routineDialog?.close();
     this.taskRows = null;
     this.upcomingGroups?.clear();

@@ -2,11 +2,13 @@ const { Notice, setIcon } = require("obsidian");
 const { civilDate, clock } = calendar;
 
 const dateLabel = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
+const compactDate = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
 const taskDragType = "application/x-eventzoid-task";
 const taskDrags = new WeakMap();
 
 class TaskList {
-  constructor(owner, element, refresh, composerParent, { deferComposer = false, upcoming = false, completed = null, inspector = false } = {}) {
+  constructor(owner, element, refresh, composerParent, { deferComposer = false, upcoming = false, completed = null,
+    inspector = false, flat = false, parentOnly = false } = {}) {
     this.owner = owner;
     this.plugin = owner.plugin;
     this.element = element;
@@ -19,7 +21,16 @@ class TaskList {
     this.upcoming = upcoming;
     this.completed = completed;
     this.inspector = inspector;
+    this.flat = flat;
+    this.parentOnly = parentOnly;
     if (!deferComposer) this.addBottomComposer();
+  }
+
+  startDraft() {
+    const draft = this.bottomComposer;
+    if (!draft || draft.saving) return;
+    draft.input.focus();
+    draft.form.scrollIntoView({ block: "nearest" });
   }
 
   addBottomComposer(calendarId, day) {
@@ -32,7 +43,7 @@ class TaskList {
 
   returnToBottom(composer) {
     const bottom = this.bottomComposer;
-    if (!bottom || composer === bottom || bottom.saving || bottom.input.value || bottom.status.textContent) return;
+    if (!bottom || composer === bottom || bottom.saving || bottom.hasDraft || bottom.status.textContent) return;
     this.composers.delete(bottom);
     bottom.form.remove();
     this.bottomComposer = composer;
@@ -58,7 +69,8 @@ class TaskList {
     this.completed?.empty();
     this.rows = [];
     if (!events.length) {
-      if (!this.upcoming) this.element.createEl("p", { cls: "eventzoid-muted", text: day ? "No tasks scheduled." : "No unscheduled tasks." });
+      if (!this.upcoming) this.element.createEl("p", { cls: "eventzoid-muted",
+        text: this.flat ? "No tagged tasks." : day ? "No tasks scheduled." : "No unscheduled tasks." });
       renderComposers();
       return;
     }
@@ -74,7 +86,7 @@ class TaskList {
     }
     const roots = [];
     for (const node of nodes) {
-      const parents = byId.get(node.event.parentTaskId);
+      const parents = this.flat ? null : byId.get(node.event.parentTaskId);
       const parent = parents?.find(({ event }) => event.occurrence === node.event.occurrence) ?? parents?.[0];
       if (parent) {
         node.parent = parent;
@@ -105,8 +117,8 @@ class TaskList {
     const { element: container, event } = node;
     const { shadowId: id, title, isReschedulePreview } = event;
     const row = container.createDiv("eventzoid-day-task-row");
-    const leading = row.createDiv("eventzoid-day-task-leading");
-    this.renderCheckbox(leading, event, focused === id);
+    const leading = !this.parentOnly && row.createDiv("eventzoid-day-task-leading");
+    if (leading) this.renderCheckbox(leading, event, focused === id);
     if (childCount) {
       const open = !this.collapsedTasks.has(event.noteKey);
       const label = (open ? "Hide" : "Show") + " " + childCount + (childCount === 1 ? " subtask" : " subtasks") + " for " + title;
@@ -127,22 +139,35 @@ class TaskList {
     const eventDay = event.relatedDay ?? day;
     const surface = row.createDiv("eventzoid-day-task-surface");
     const card = this.plugin.eventCard(surface, event, eventDay, (click) => {
-      if (event.taskUnscheduled) this.plugin.eventEditorFor(this.owner).editEvent(event);
-      else if (this.upcoming || this.completed) this.plugin.eventEditorFor(this.owner).chooseScope(event, "edit");
-      else this.plugin.showEventNotes(event, eventDay, this.owner.leaf, click.currentTarget)
+      if (event.noteTask) {
+        this.plugin.noteTasks.open(event.noteTask).catch(error => new Notice(error.message));
+        return;
+      }
+      this.plugin.showEventNotes(event, eventDay, this.owner.leaf, click.currentTarget)
         .catch(() => new Notice("Could not open the task details."));
     });
-    if (!isReschedulePreview && !this.inspector) this.enableDrag(row, card, event);
-    const details = [];
-    if (event.relatedDay && event.relatedDay !== day) details.push(dateLabel.format(civilDate(event.relatedDay)));
-    if (event.taskUnscheduled) {
-      if (day) details.push("Unscheduled");
-    } else if (!event.allDay) {
-      details.push(clock(event.startMs) + "–" + clock(event.endMs));
-    } else if (!this.inspector || !details.length) {
-      details.push("All-day");
+    if (event.noteTask) {
+      card.addClass("is-note-task");
+      card.title = event.noteTask.file.path;
+      card.createSpan({ cls: "eventzoid-day-task-meta", text: "↗ " + event.calendar });
+      return row;
     }
-    if (!this.inspector) details.push(event.calendar);
+    if (!isReschedulePreview && !this.inspector && !this.flat) this.enableDrag(row, card, event);
+    const details = [];
+    if (this.flat) {
+      details.push(event.taskUnscheduled ? "Inbox" : compactDate.format(civilDate(event.relatedDay)));
+      if (!event.taskUnscheduled && !event.allDay) details.push(clock(event.startMs));
+    } else {
+      if (event.relatedDay && event.relatedDay !== day) details.push(dateLabel.format(civilDate(event.relatedDay)));
+      if (event.taskUnscheduled) {
+        if (day) details.push("Unscheduled");
+      } else if (!event.allDay) {
+        details.push(clock(event.startMs) + "–" + clock(event.endMs));
+      } else if (!this.inspector || !details.length) {
+        details.push("All-day");
+      }
+      if (!this.inspector) details.push(event.calendar);
+    }
     card.createSpan({ cls: "eventzoid-day-task-meta", text: details.join(" · ") });
     if (!isReschedulePreview && !this.inspector) {
       const actions = surface.createDiv("eventzoid-day-task-actions");
@@ -150,6 +175,7 @@ class TaskList {
         ["Add sub-task", "list-plus", "Add sub-task to " + title, (button) => this.openSubtaskComposer(node, day, button)],
         ["Edit task", "pencil", "Edit task " + title, () => this.plugin.eventEditorFor(this.owner).chooseScope(event, "edit")],
       ]) {
+        if ((this.flat || event.series) && icon === "list-plus") continue;
         const button = actions.createEl("button", {
           cls: "eventzoid-task-text-action",
           attr: { type: "button", title: label, "aria-label": accessibleLabel },
@@ -184,7 +210,7 @@ class TaskList {
       if (!dataTransfer) return;
       const id = event.shadowId;
       const targets = new Set(this.plugin.taskStore.parentOptions(id).map(({ editableRecord }) => editableRecord.id));
-      taskDrags.set(this.plugin, { id, targets, row });
+      taskDrags.set(this.plugin, { id, targets, row, series: event.series });
       dataTransfer.setData(taskDragType, id);
       dataTransfer.effectAllowed = "move";
       row.classList.add("is-task-dragging");
@@ -196,6 +222,9 @@ class TaskList {
       return ratio < 0.25 ? "before" : ratio > 0.75 ? "after" : "inside";
     };
     const targetDrag = (pointer) => {
+      const inside = positionFor(pointer) === "inside";
+      const dragged = taskDrags.get(this.plugin);
+      if ((inside && event.series) || (dragged?.series && (inside || event.parentTaskId))) return null;
       const drag = taskDrags.get(this.plugin);
       return pointer.dataTransfer?.types.includes(taskDragType) && drag?.targets.has(event.shadowId) ? drag : null;
     };
@@ -237,7 +266,7 @@ class TaskList {
 
   renderCheckbox(row, event, focused) {
     const { shadowId: id, title, series, taskDone, isReschedulePreview } = event;
-    const action = (taskDone ? "Reopen " : "Complete ") + (series ? "series: " : "") + title;
+    const action = (taskDone ? "Reopen " : "Complete ") + (series ? "occurrence: " : "") + title;
     const check = row.createEl("input", { attr: { type: "checkbox", "aria-label": action, title: action, "data-task-check": id } });
     check.checked = taskDone;
     check.indeterminate = Boolean(event.taskInProgress);
@@ -248,7 +277,8 @@ class TaskList {
       this.pendingTasks.add(id);
       check.disabled = true;
       try {
-        await this.plugin.setTaskChecked(id, checked);
+        if (event.noteTask) await this.plugin.setNoteChecked(event, checked);
+        else await this.plugin.setTaskChecked(id, checked, event.occurrence);
       } catch (error) {
         new Notice(error.message || "Could not update the task.");
       } finally {

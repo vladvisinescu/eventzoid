@@ -31,7 +31,7 @@ class Element {
   focus() { this.focused = true; }
   toggleClass() {}
   addEventListener(event, listener) { this.listeners.set(event, listener); }
-  click() { return this.listeners.get("click")?.({ currentTarget: this }); }
+  click() { return this.listeners.get("click")?.({ currentTarget: this, stopPropagation() {} }); }
   remove() { this.isConnected = false; }
 }
 
@@ -46,7 +46,8 @@ function fixture(openBrowser = async () => {}) {
   }
   class BasePlugin {
     async loadData() {}
-    registerView() {}
+    views = new Map();
+    registerView(type, create) { this.views.set(type, create); }
     addCommand() {}
     addRibbonIcon() {}
     registerEvent() {}
@@ -73,12 +74,15 @@ function fixture(openBrowser = async () => {}) {
   const taskList = { exports: {} };
   new Function("require", "module", "calendar", fs.readFileSync(path.join(__dirname, "../src/task-list.js"), "utf8"))(
     dependencies, taskList, calendar);
+  const projects = { exports: {} };
+  new Function("require", "module", "taskList", "calendar", fs.readFileSync(path.join(__dirname, "../src/projects.js"), "utf8"))(
+    name => name === "electron" ? { shell: { openExternal: openBrowser } } : dependencies(name), projects, taskList.exports, calendar);
   const load = new Function("require", "module", "calendar", "taskList", "day", "google", "scratch", "weather", "habits", "assist", "hours",
-    "codexSessionsPrototype", "taskCalendars", "pickers", "workspaces", "inbox", code + "\nreturn EventZoidView;");
+    "codexSessionsPrototype", "taskCalendars", "pickers", "workspaces", "inbox", "noteTasks", "projects", "brainDump", "home", code + "\nreturn EventZoidView;");
   const WeekView = load(dependencies, pluginModule, calendar, taskList.exports,
     { DayView, TYPE_PROPERTY: "eventzoid-type" }, { GoogleCalendar: class {}, openBrowser }, {},
     { Weather: class {}, readWeatherLocation: () => null }, { RoutineStore: class {} }, { LlamaClient: class {} }, {},
-    { registerCodexSessions() {} }, require("../src/task-calendars"), {}, { readWorkspaces: () => [], registerWorkspaces() {} }, {});
+    { registerCodexSessions() {} }, require("../src/task-calendars"), {}, { readWorkspaces: () => [], registerWorkspaces() {} }, {}, require("../src/note-tasks"), projects.exports, { register() {} }, { register() {} });
   const Plugin = pluginModule.exports;
   const plugin = new Plugin();
   const actions = [];
@@ -137,7 +141,7 @@ function fixture(openBrowser = async () => {}) {
   day.view = new DayView(day);
   day.view.containerEl = day.containerEl;
   day.view.plugin = plugin;
-  return { plugin, week, day, file, secondFile, editorActions, actions, makeLeaf, TFile };
+  return { plugin, week, day, file, secondFile, editorActions, actions, makeLeaf, TFile, TaskList: taskList.exports.TaskList };
 }
 
 const date = "2026-12-10";
@@ -194,8 +198,8 @@ test("the inline toolbar shows and dispatches only the actions available for eac
   const day = calendar.civilDate(date);
   const [task] = calendar.visibleShadows([record], day, calendar.addDays(day, 1));
   await plugin.showEventNotes(plugin.decorateLocalEvent(task), date, week);
-  assert.deepEqual(labels(), ["Reschedule", "Open task", "Edit task event", "Delete task event"]);
-  const [, source, edit, remove] = toolbar().children;
+  assert.deepEqual(labels(), ["Reschedule", "Open task", "Cancel task", "Edit task event", "Delete task event"]);
+  const [, source, , edit, remove] = toolbar().children;
   assert.match(remove.className, /\bis-destructive\b/);
   await source.click();
   edit.click();
@@ -453,4 +457,213 @@ test("Inbox places only complete trees in its completed region and retains all d
   assert.equal(tasks.at(-1).shadowId, "open");
   category.isPrivate = true;
   assert.deepEqual(plugin.inboxTasks(), []);
+});
+
+test("tags filter visible checkboxes once, including completed tasks and individual recurring edits", () => {
+  const { plugin, day, TaskList } = fixture();
+  const visible = { id: "a", name: "Studio" };
+  const entry = (id, title, extras = {}) => {
+    const editableRecord = { id, title, start: null, end: null, ...extras };
+    return [id, { editableRecord, record: editableRecord.start ? editableRecord : null, calendar: visible }];
+  };
+  const base = { allDay: true, start: date, end: date };
+  plugin.taskVisibility = { hidden: false };
+  plugin.taskStore = { entries: new Map([
+    entry("parent", "Plan #Studio", base),
+    entry("draft", "Export #studio #music"),
+    entry("sibling", "Listen #mix"),
+    entry("series", "Practice #music", { ...base, repeat: { type: "daily", until: "2026-12-14" },
+      exceptions: { [date]: { ...base, title: "Practice #lesson" } } }),
+    entry("secret", "Secret #private #music"),
+    entry("hidden", "Hidden #hidden #music"),
+  ]) };
+  const entries = plugin.taskStore.entries;
+  entries.get("secret").calendar = { id: "b", isPrivate: true };
+  entries.get("hidden").calendar = { id: "hidden" };
+  entries.get("draft").status = "x";
+  entries.get("draft").parentId = "parent";
+  entries.get("sibling").parentId = "parent";
+  assert.deepEqual(plugin.taskTagNames(), ["lesson", "mix", "music", "studio"]);
+  assert.deepEqual(plugin.taggedTasks("STUDIO").map(t => t.shadowId), ["parent", "draft"]);
+  assert.deepEqual(plugin.taggedTasks("music").map(t => t.shadowId), ["draft", "series"]);
+  assert.equal(plugin.taggedTasks("lesson")[0].occurrence, date);
+  assert.equal(plugin.taggedTasks().length, 4);
+  assert.equal(plugin.taggedTasks("studio")[1].taskDone, true);
+  plugin.notesFor = () => [];
+  const list = new Element();
+  const rows = new TaskList(day.view, list, () => {}, list, { deferComposer: true, flat: true });
+  rows.render(plugin.taggedTasks("studio"));
+  assert.equal(list.children.length, 2);
+  assert.ok(rows.rows.every(node => !node.parent && !node.children.length));
+  assert.equal(find(list, node => node.attributes?.["data-task-branch"]), undefined);
+  assert.equal(find(list, node => node.attributes?.title === "Add sub-task"), undefined);
+});
+
+test("Day shows a clickable parent without a checkbox and keeps multiline text in details", async () => {
+  const { plugin, day } = fixture();
+  plugin.taskVisibility = {};
+  plugin.notesFor = () => [];
+  const category = { id: "personal", name: "Personal" };
+  const parent = { id: "root", title: "Plan", start: null, end: null };
+  const child = { id: "child", title: "Record #music", description: "First <take>\nSecond take", start: null, end: null };
+  plugin.taskStore = { entries: new Map([
+    [parent.id, { editableRecord: parent, calendar: category }],
+    [child.id, { editableRecord: child, calendar: category, parentId: parent.id }],
+  ]) };
+  await plugin.showEventNotes(plugin.unscheduledTaskEvent(plugin.taskStore.entries.get(child.id)), date, day);
+  const inspector = day.view.eventInspector;
+  const [above, header] = inspector.context.children;
+  assert.equal(above.attributes["aria-label"], "Parent task");
+  assert.equal(find(above, node => node.attributes?.type === "checkbox"), undefined);
+  assert.equal(header.children[0].textContent, "Record");
+  assert.equal(find(header, node => node.className === "eventzoid-description").textContent, child.description);
+  await find(above, node => node.attributes?.["aria-label"] === "Plan").click();
+  assert.equal(inspector.event.shadowId, parent.id);
+});
+
+async function projectsFixture(data = {}) {
+  const { plugin } = fixture();
+  plugin.app.vault = { on() {}, getMarkdownFiles: () => [] };
+  plugin.app.metadataCache = { on() {} };
+  plugin.loadData = async () => structuredClone(data);
+  plugin.saveData = async state => { plugin.saved = structuredClone(state); };
+  await plugin.onload();
+  return plugin;
+}
+
+test("project CRUD, pin limit and links survive queued settings writes and reload", async () => {
+  const plugin = await projectsFixture();
+  const projects = plugin.projects;
+  const fields = { title: " FHIR ", description: "Resources\nProfiles", tracker: "https://example.org/epic/12", pinned: true };
+  await Promise.all(["Music", "Scrum", " FHIR "].map(title => projects.save(null, { ...fields, title })));
+  const [first] = projects.records;
+  assert.equal(first.title, "FHIR");
+  await assert.rejects(projects.save(null, { ...fields, title: "Fourth" }), /Unpin/);
+  await projects.save(first, { ...fields, pinned: false, title: "FHIR basics" });
+  await assert.rejects(projects.remove(first), /changed/);
+  await projects.save(null, { ...fields, title: "Fourth" });
+  await plugin.saveAssistModel("settings");
+  const restored = await projectsFixture(plugin.saved);
+  assert.deepEqual(restored.projects.find(first.id), { ...first, title: "FHIR basics", pinned: false });
+  assert.equal(restored.projects.records.filter(p => p.pinned).length, 3);
+  await restored.projects.remove(restored.projects.find(first.id));
+  assert.equal(restored.saved.projects.length, 3);
+  assert.equal(restored.projects.find(first.id), undefined);
+});
+
+test("pinning preserves existing notes without creating activity metadata", async () => {
+  const original = { id: "m", title: "Music", nextMove: "Bounce", leftOff: "Mixed" };
+  const plugin = await projectsFixture({ projects: [original] });
+  const project = plugin.projects.find("m");
+  await plugin.projects.save(project, { ...project, pinned: true });
+  const saved = plugin.saved.projects[0];
+  assert.equal(saved.pinned, true);
+  assert.equal(saved.nextMove, original.nextMove);
+  assert.equal(saved.leftOff, original.leftOff);
+  assert.equal("updatedAt" in saved, false);
+});
+
+test("a task's project shortcut opens details and leaves an existing edit form alone", async () => {
+  const project = { id: "map", title: "Barcelona sound map" };
+  const plugin = await projectsFixture({ projects: [project] });
+  const workspace = plugin.app.workspace;
+  const type = "eventzoid-projects";
+  const makeLeaf = () => {
+    const leaf = { getViewState: () => ({ type }), async loadIfDeferred() {} };
+    leaf.view = plugin.views.get(type)(leaf);
+    leaf.view.scroller = new Element();
+    leaf.view.render = () => { leaf.rendered = leaf.view.selected; };
+    return leaf;
+  };
+  const editor = makeLeaf(), details = makeLeaf();
+  editor.view.editing = true;
+  workspace.getLeavesOfType = () => [editor];
+  workspace.getRightLeaf = () => details;
+  const opened = [];
+  workspace.revealLeaf = async leaf => opened.push([leaf, leaf.rendered]);
+  const header = new Element();
+  plugin.projects.shortcut(header, project);
+  const shortcut = find(header, el => el.attributes?.["aria-label"] === project.title);
+  await shortcut.click();
+  assert.deepEqual(opened, [[details, project.id]]);
+  assert.equal(editor.view.editing, true);
+  assert.equal(details.view.editing, false);
+  workspace.getLeavesOfType = () => [editor, details];
+  workspace.getRightLeaf = () => assert.fail("Should reuse the open details tab");
+  await shortcut.click();
+  assert.equal(opened[1][0], details);
+});
+
+test("project links accept plain web URLs only and cannot launch local commands", async () => {
+  const plugin = await projectsFixture({ projects: [{ id: "p", title: "Music", tracker: "file:///tmp/test" }] });
+  const projects = plugin.projects;
+  const project = projects.find("p");
+  assert.equal(project.tracker, "");
+  for (const tracker of ["bad", "javascript:alert(1)", "file:///tmp/test", "https://u:p@example.org/"]) {
+    await assert.rejects(projects.save(project, { ...project, tracker }), /tracker link/);
+  }
+  await assert.rejects(projects.save(project, { ...project, title: " " }), /title/);
+  plugin.saveData = async () => { throw new Error("Write failed"); };
+  await assert.rejects(projects.remove(project), /Write failed/);
+  assert.equal(projects.find("p"), project);
+});
+
+test("project tasks span dates, omit hidden calendars and stay intact on project deletion", async () => {
+  const plugin = await projectsFixture({ projects: [{ id: "music", title: "Music" }] });
+  const calendar = { id: "studio", name: "Studio" };
+  const entry = (id, projectId, day) => {
+    const task = { id, title: id, projectId, start: day, end: day, allDay: !!day };
+    return [id, { editableRecord: task, record: day ? task : null, calendar, status: " " }];
+  };
+  const entries = new Map([entry("Export", "music", "2026-12-16"), entry("Listen", "music"), entry("Other", "code")]);
+  plugin.taskStore.entries = entries;
+  const projects = plugin.projects;
+  assert.deepEqual(projects.tasks("music").map(e => e.title), ["Export", "Listen"]);
+  plugin.taskVisibility.studio = false;
+  assert.deepEqual(projects.tasks("music"), []);
+  plugin.taskVisibility.studio = true;
+  calendar.isPrivate = true;
+  assert.deepEqual(projects.tasks("music"), []);
+  calendar.isPrivate = false;
+  await projects.remove(projects.find("music"));
+  assert.equal(entries.size, 3);
+  assert.equal(plugin.unscheduledTaskEvent(entries.get("Listen")).title, "Listen");
+});
+
+test("project pies follow assigned checkboxes, visibility and reopening without rebuilding titles", async () => {
+  const plugin = await projectsFixture({ projects: [{ id: "p", title: "Music", pinned: true }] });
+  const task = (status, props = {}) => ({ editableRecord: { projectId: "p" }, calendar: { id: "a" }, status, ...props });
+  plugin.taskStore.entries = new Map([
+    ["parent", task("/")],
+    ["child", task("X", { parentId: "parent" })],
+    ["series", task(" ", { history: [{ day: "2026-12-10" }, { day: "2026-12-11" }] })],
+    ["cancelled", task("-")],
+    ["hidden", task("x", { calendar: { id: "b" } })],
+    ["private", task("x", { calendar: { id: "c", isPrivate: true } })],
+    ["unassigned", task("x", { editableRecord: {} })],
+  ]);
+  plugin.taskVisibility.b = false;
+  const pie = {
+    dataset: { project: "p" },
+    style: { setProperty(name, value) { this[name] = value; } },
+    parentElement: { setAttribute(name, value) { this[name] = value; } },
+  };
+  const container = { querySelectorAll: () => [pie] };
+  const refresh = () => plugin.projects.refreshProgress(container);
+  refresh();
+  assert.equal(pie.title, "33% · 1 of 3 done");
+  assert.equal(pie.parentElement["aria-description"], pie.title);
+  assert.ok(Math.abs(parseFloat(pie.style["--project-progress"]) - 100 / 3) < 0.001);
+  plugin.taskStore.entries.get("child").status = " ";
+  refresh();
+  assert.equal(pie.title, "0% · 0 of 3 done");
+  plugin.taskVisibility.a = false;
+  refresh();
+  assert.equal(pie.title, "No tasks");
+  plugin.taskVisibility.b = true;
+  refresh();
+  assert.equal(pie.title, "100% · 1 of 1 done");
+  plugin.showPrivateTaskCalendars = true;
+  refresh();
+  assert.equal(pie.title, "100% · 2 of 2 done");
 });

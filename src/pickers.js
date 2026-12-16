@@ -31,7 +31,7 @@ function shiftMonth(date, offset) {
   return addDays(month, Math.min(date.getDate(), last) - 1);
 }
 
-function renderDatePicker(popup, input, choose) {
+function renderDatePicker(popup, input, choose, { shortcuts = true } = {}) {
   const today = new Date();
   const todayKey = dateKey(today);
   let active = civilDate(input.value) ?? civilDate(todayKey);
@@ -50,9 +50,11 @@ function renderDatePicker(popup, input, choose) {
     weekdays.createSpan({ text: weekdayLabel.format(weekday), attr: { "aria-label": fullWeekday.format(weekday) } });
   }
   const grid = popup.createDiv({ cls: "eventzoid-picker-days", attr: { role: "group", "aria-label": "Calendar days" } });
-  const footer = popup.createDiv("eventzoid-picker-footer");
-  if (!input.required && input.value) pickerButton(footer, "Clear", () => choose(""), "eventzoid-picker-secondary");
-  pickerButton(footer, "Today", () => choose(todayKey), "eventzoid-picker-secondary");
+  if (shortcuts) {
+    const footer = popup.createDiv("eventzoid-picker-footer");
+    if (!input.required && input.value) pickerButton(footer, "Clear", () => choose(""), "eventzoid-picker-secondary");
+    pickerButton(footer, "Today", () => choose(todayKey), "eventzoid-picker-secondary");
+  }
 
   let focusedDay;
   function render() {
@@ -295,4 +297,4 @@ function createPickerField(parent, { type, label, value = "", attr = {}, allowEn
   return input;
 }
 
-module.exports = { createPickerField, dismissPicker };
+module.exports = { createPickerField, dismissPicker, renderDatePicker };
