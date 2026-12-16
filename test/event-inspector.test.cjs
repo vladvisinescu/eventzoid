@@ -78,11 +78,11 @@ function fixture(openBrowser = async () => {}) {
   new Function("require", "module", "taskList", "calendar", fs.readFileSync(path.join(__dirname, "../src/projects.js"), "utf8"))(
     name => name === "electron" ? { shell: { openExternal: openBrowser } } : dependencies(name), projects, taskList.exports, calendar);
   const load = new Function("require", "module", "calendar", "taskList", "day", "google", "scratch", "weather", "habits", "assist", "hours",
-    "codexSessionsPrototype", "taskCalendars", "pickers", "workspaces", "inbox", "noteTasks", "projects", "brainDump", "home", code + "\nreturn EventZoidView;");
+    "codexSessionsPrototype", "taskCalendars", "pickers", "workspaces", "inbox", "noteTasks", "projects", "brainDump", "home", "integrations", code + "\nreturn EventZoidView;");
   const WeekView = load(dependencies, pluginModule, calendar, taskList.exports,
     { DayView, TYPE_PROPERTY: "eventzoid-type" }, { GoogleCalendar: class {}, openBrowser }, {},
     { Weather: class {}, readWeatherLocation: () => null }, { RoutineStore: class {} }, { LlamaClient: class {} }, {},
-    { registerCodexSessions() {} }, require("../src/task-calendars"), {}, { readWorkspaces: () => [], registerWorkspaces() {} }, {}, require("../src/note-tasks"), projects.exports, { register() {} }, { register() {} });
+    { registerCodexSessions() {} }, require("../src/task-calendars"), {}, { readWorkspaces: () => [], registerWorkspaces() {} }, {}, require("../src/note-tasks"), projects.exports, { register() {} }, { register() {} }, { register() {} });
   const Plugin = pluginModule.exports;
   const plugin = new Plugin();
   const actions = [];
@@ -666,4 +666,13 @@ test("project pies follow assigned checkboxes, visibility and reopening without 
   plugin.showPrivateTaskCalendars = true;
   refresh();
   assert.equal(pie.title, "100% · 2 of 2 done");
+});
+
+test("Zoho events stay read-only even with Google write permissions", async () => {
+  const { plugin } = fixture();
+  plugin.google = { canCreateEvents: () => true };
+  const event = { source: "zoho", eventId: "123", calendarId: "calendar", calendarWritable: true, timeWritable: true, etag: "1" };
+  assert.equal(plugin.canReschedule(event), false);
+  assert.equal(plugin.canEditGoogleEvent(event), false);
+  await assert.rejects(plugin.applyReschedule(event, event, "occurrence"), /read-only/);
 });

@@ -197,6 +197,7 @@ class EventZoidView extends ItemView {
     this.render();
     this.reloadRoutines();
     this.reloadGoogle();
+    this.reloadZoho();
     this.reloadWeather();
     const updateRoutines = (file, oldPath) => {
       const store = this.plugin.habits;
@@ -228,6 +229,7 @@ class EventZoidView extends ItemView {
     this.assistSummary?.abort();
     this.assistPopover?.remove();
     this.fetchId++;
+    this.zohoRequest = null;
     this.routineLoadId++;
     this.eventInspector?.dispose();
     this.eventInspector = null;
@@ -256,10 +258,12 @@ class EventZoidView extends ItemView {
     this.eventInspector?.hide(false);
     this.googleGroups = [];
     this.weekRoutines = [];
+    this.zohoEvents = [];
     this.week = week;
     this.render();
     this.reloadRoutines();
     this.reloadGoogle();
+    this.reloadZoho();
     this.reloadWeather();
   }
 
@@ -289,6 +293,14 @@ class EventZoidView extends ItemView {
       if (!this.routineReadFailed) new Notice("Could not load EventZoid routines for this week.");
       this.routineReadFailed = true;
     }
+  }
+
+  reloadZoho() {
+    const start = startOfDay(this.week);
+    return this.plugin.loadZoho?.(this, start, addDays(start, 7), () => {
+      this.render();
+      this.refreshSearchResults?.();
+    });
   }
 
   async reloadGoogle() {
@@ -493,7 +505,7 @@ class EventZoidView extends ItemView {
     const start = startOfDay(first).getTime();
     const end = startOfDay(addDays(last, 1)).getTime();
     const googleEvents = this.plugin.visibleGoogleEvents(this.googleGroups);
-    this.events = this.plugin.previewEvents([...googleEvents, ...this.plugin.visibleLocalEvents(first, addDays(last, 1))], false)
+    this.events = this.plugin.previewEvents([...googleEvents, ...(this.zohoEvents ?? []), ...this.plugin.visibleLocalEvents(first, addDays(last, 1))], false)
       .filter((event) => event.startMs < end && event.endMs > start)
       .sort((a, b) => a.startMs - b.startMs || a.title.localeCompare(b.title));
     this.renderHabitRow();
@@ -1011,6 +1023,8 @@ class EventZoidView extends ItemView {
     pastRow.createSpan({ text: "Dim past events" });
     this.plugin.bindCalendarPreference(past, "checked", "dimPastWeekEvents");
     this.renderTaskCalendars(dialog);
+    dialog.createEl("button", { text: this.plugin.zoho.account() ? "Zoho calendars" : "Connect Zoho Calendar", cls: "eventzoid-cta" })
+      .addEventListener("click", () => { dialog.close(); this.plugin.openZoho(); });
     const connection = this.plugin.google;
     if (!connection.connected()) {
       dialog.createEl("p", { text: "Connect Google Calendar to choose which calendars to show." });
@@ -2236,6 +2250,7 @@ module.exports = class EventZoidPlugin extends Plugin {
     this.projects = new projects.Projects(this, data.projects);
     brainDump.register(this);
     home.register(this);
+    integrations.register(this);
     codexSessionsPrototype.registerCodexSessions(this);
     this.addCommand({ id: "open", name: "Open week view", callback: () => this.openWeek() });
     this.addCommand({ id: "scratch", name: "Open Memo", callback: () => this.openMode(SCRATCH_VIEW_TYPE) });
@@ -2315,6 +2330,7 @@ module.exports = class EventZoidPlugin extends Plugin {
     this.dumpModal?.close();
     this.workspaceManager?.dispose();
     this.google?.dispose();
+    this.zoho?.reset();
   }
 
   eventEditorFor(view) { return view.eventEditor ??= new EventEditor(view); }
@@ -2587,6 +2603,7 @@ module.exports = class EventZoidPlugin extends Plugin {
   }
 
   async applyReschedule(event, next, scope, checkedMaster = null) {
+    if (event.source === "zoho") throw new Error("Zoho Calendar is read-only.");
     if (event.source === "shadow") {
       if (event.series && scope === "series") return this.rescheduleShadowSeries(event, next);
       return this.saveShadow(event, event.series ? "occurrence" : "series", next, readRepeat(null, next), true);

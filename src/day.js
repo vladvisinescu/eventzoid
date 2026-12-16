@@ -61,6 +61,8 @@ class DayView extends MarkdownView {
     const id = ++this.loadId;
     this.routinesId++;
     this.eventLoadId++;
+    this.zohoRequest = null;
+    this.zohoEvents = [];
     this.googleGroups = [];
     this.allDaySection.hidden = true;
     this.allDayStatus.empty();
@@ -83,6 +85,7 @@ class DayView extends MarkdownView {
 
       this.renderAllDayEvents();
       this.reloadGoogle();
+      this.reloadZoho();
       await this.refreshRoutines();
     } catch (error) {
       if (id === this.loadId) {
@@ -180,6 +183,8 @@ class DayView extends MarkdownView {
   async onClose() {
     this.loadId++;
     this.eventLoadId++;
+    this.zohoRequest = null;
+    this.zohoEvents = [];
     this.routinesId++;
     this.loadedDay = null;
     this.taskRows = null;
@@ -207,6 +212,12 @@ class DayView extends MarkdownView {
       this.app.workspace.requestSaveLayout();
     }).catch(() => new Notice("Could not open the day dashboard."));
     return this.switchingDay;
+  }
+
+  reloadZoho() {
+    if (!this.allDayEvents || this.loadedDay !== this.key) return;
+    const start = startOfDay(civilDate(this.key));
+    return this.plugin.loadZoho?.(this, start, addDays(start, 1), () => this.renderAllDayEvents());
   }
 
   async reloadGoogle() {
@@ -241,6 +252,7 @@ class DayView extends MarkdownView {
     const date = civilDate(key);
     const events = [
       ...this.plugin.visibleGoogleEvents(this.googleGroups),
+      ...(this.zohoEvents ?? []),
       ...this.plugin.visibleLocalEvents(date, addDays(date, 1)),
     ].sort((a, b) => a.startMs - b.startMs || a.title.localeCompare(b.title));
     this.refreshDone();

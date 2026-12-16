@@ -4180,3 +4180,89 @@ button.eventzoid-home-button { color: var(--text-muted); width: auto; gap: 5px; 
   .eventzoid-home-header h2 { font-size: 18px; }
   .eventzoid-home-page { padding-block-start: 18px; }
 }
+
+/* Todoist shares the compact Inbox layout but keeps its tasks remote. */
+.workspace-leaf-content[data-type="eventzoid-todoist"] .view-content.eventzoid-todoist {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  overflow: hidden;
+  container: eventzoid-todoist / inline-size;
+}
+
+.eventzoid-todoist-toolbar {
+  display: flex;
+  align-items: center;
+  min-height: var(--header-height, 40px);
+  padding-inline: 8px;
+  border-block-end: 1px dashed var(--background-modifier-border);
+}
+
+.eventzoid-todoist-toolbar .eventzoid-inbox-tabs {
+  flex: 1;
+  flex-wrap: wrap;
+  align-content: stretch;
+}
+
+.eventzoid-todoist-toolbar .eventzoid-inbox-tabs button {
+  min-height: 32px;
+  height: auto;
+  padding-inline: 5px;
+}
+
+.eventzoid-todoist-toolbar button[aria-pressed="true"] {
+  border-color: var(--eventzoid-muted-ink);
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
+}
+
+.eventzoid-todoist-body {
+  padding: 12px;
+  overflow: auto;
+}
+
+.eventzoid-todoist-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.eventzoid-todoist-row input[type="checkbox"] {
+  margin: 0;
+  flex: none;
+  cursor: pointer;
+}
+
+.eventzoid-todoist-row button.eventzoid-todoist-item {
+  display: flex;
+  justify-content: space-between;
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+  height: 30px;
+  padding-inline: 10px;
+  background: color-mix(in srgb, var(--text-normal) 8%, transparent);
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-normal);
+  border: none;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.eventzoid-todoist-row button.eventzoid-todoist-item:hover { background: var(--background-modifier-hover); }
+.eventzoid-todoist-item > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.eventzoid-todoist-item small { color: var(--text-muted); max-width: 45%; flex: none; }
+.eventzoid-todoist-status:not(:empty) { color: var(--text-muted); font-size: var(--font-ui-small); margin-bottom: 10px; }
+.eventzoid-connection, .eventzoid-connection-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.eventzoid-connection p { margin: 0; color: var(--text-muted); }
+.eventzoid-connection code { overflow-wrap: anywhere; user-select: all; }
+.eventzoid-connection-field { gap: 4px; font-size: var(--font-ui-small); }
+.eventzoid-connection input:not([type="checkbox"]) { width: 100%; }
+.eventzoid-connection button.eventzoid-cta { justify-self: start; }
+
+@container eventzoid-todoist (max-width: 320px) {
+  .eventzoid-todoist-toolbar .eventzoid-inbox-tabs button { font-size: 12px; padding-inline: 3px; }
+}

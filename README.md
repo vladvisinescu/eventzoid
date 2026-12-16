@@ -1,10 +1,30 @@
 # EventZoid
 
-EventZoid is an Obsidian Desktop week calendar with live Google events (read-only by default), vault-local task calendars, and Markdown notes grouped by date.
+EventZoid is an Obsidian Desktop week calendar with Google and Zoho calendars, a Todoist panel, vault-local task calendars and dated Markdown notes.
 
 ## Build and test
 
 Run `node scripts/build.cjs` and `node --test`. The plugin package is built in `dist/eventzoid/`. For a manual install, copy that folder into the test vault’s `.obsidian/plugins/`, then enable **EventZoid** under **Settings → Community plugins**. Open it with **EventZoid: Open week view** in the command palette.
+
+## Todoist
+
+1. Run **EventZoid: Open Todoist** or click the list icon on the ribbon.
+2. Get your personal API token from **Developer** in [Todoist integrations](https://app.todoist.com/app/settings/integrations). Paste it into the panel and choose **Connect Todoist**.
+
+**Inbox** includes every active task in your Todoist Inbox project, with or without a due date. **Added today**, **No date** and **All** cover all active projects. Added today uses your local day. Use the refresh button after capturing tasks on your phone. Click a title to open Todoist. Hover for the description and labels.
+
+The checkbox completes a task in Todoist. [Todoist advances recurring tasks and closes subtasks with their parent](https://developer.todoist.com/api/v1/). EventZoid asks before closing a parent with active children. Tasks stay in Todoist. Nothing is imported into your vault.
+
+## Zoho Calendar
+
+1. Run **EventZoid: Zoho Calendar settings** or use **Calendars** in Week. Select the data centre matching your Zoho Calendar domain.
+2. Open the API Console and create a [Self Client](https://www.zoho.com/developer/oauth/self-client/authorization-code-flow.html). Paste the client ID and secret into EventZoid.
+3. On **Generate Code**, request only `ZohoCalendar.calendar.READ,ZohoCalendar.event.READ`. Paste the short-lived code into EventZoid and choose **Connect read-only**.
+4. Choose calendars and select **Apply and refresh**. The default calendar starts selected when available.
+
+Week shows the selected calendars alongside local and Google events. Home includes timed events in its schedule. Day shows all-day events. Run **EventZoid: Refresh Zoho calendars** for changes made elsewhere. [Zoho's expanded recurring events](https://www.zoho.com/calendar/help/api/get-events-list.html) can have fewer details. EventZoid only reads calendar data. Local event notes stay in Obsidian.
+
+Each integration is optional. Credentials use Obsidian secret storage. **Disconnect** clears local credentials. To revoke access at the provider, regenerate your Todoist API token or revoke the Zoho authorization.
 
 ## Connect Google
 

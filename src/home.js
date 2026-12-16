@@ -41,6 +41,7 @@ class HomeView extends ItemView {
 
   async onClose() {
     this.request++;
+    this.zohoRequest = null;
     this.habitRequest++;
     this.eventInspector?.dispose();
     this.body = null;
@@ -55,6 +56,7 @@ class HomeView extends ItemView {
       this.eventInspector?.hide(false);
       this.loadHabits();
       this.reloadGoogle();
+      this.reloadZoho();
     }
     this.render();
   }
@@ -70,6 +72,11 @@ class HomeView extends ItemView {
       this.remaining = null;
     }
     this.render();
+  }
+
+  reloadZoho() {
+    const start = startOfDay(new Date());
+    return this.plugin.loadZoho(this, start, addDays(start, 1), () => this.render());
   }
 
   async reloadGoogle() {
@@ -94,7 +101,7 @@ class HomeView extends ItemView {
     if (!this.body) return;
     const today = new Date(), start = startOfDay(today), end = addDays(start, 1);
     const { plugin, body } = this;
-    const events = [...plugin.visibleGoogleEvents(this.groups), ...plugin.visibleLocalEvents(start, end)]
+    const events = [...plugin.visibleGoogleEvents(this.groups), ...(this.zohoEvents ?? []), ...plugin.visibleLocalEvents(start, end)]
       .filter(e => e.endMs > +start && e.startMs < +end && !e.taskCancelled);
     const tasks = events.filter(e => e.taskCalendarId && !e.taskDone);
     const meetings = events.filter(e => !e.taskCalendarId);
