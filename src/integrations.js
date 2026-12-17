@@ -309,6 +309,7 @@ function register(plugin) {
   plugin.addCommand({ id: "zoho", name: "Zoho Calendar settings", callback: plugin.openZoho });
   plugin.reloadZoho = () => Promise.all([...plugin.weekViews(), ...plugin.dayViews(), ...plugin.homeViews()].map(view => view.reloadZoho()));
   plugin.addCommand({ id: "zoho-refresh", name: "Refresh Zoho calendars", callback: plugin.reloadZoho });
+  return opentodo.register(plugin, Notice);
 }
 
 module.exports = { register, loadZoho, TodoistView, ZohoModal };

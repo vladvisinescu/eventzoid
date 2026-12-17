@@ -6,6 +6,19 @@ EventZoid is an Obsidian Desktop week calendar with Google and Zoho calendars, a
 
 Run `node scripts/build.cjs` and `node --test`. The plugin package is built in `dist/eventzoid/`. For a manual install, copy that folder into the test vault’s `.obsidian/plugins/`, then enable **EventZoid** under **Settings → Community plugins**. Open it with **EventZoid: Open week view** in the command palette.
 
+## OpenTodo
+
+Enable the **Web viewer** core plugin on desktop. To opt in for a vault, put
+`opentodo.json` beside EventZoid’s installed `main.js` with just the server address,
+for example `{"url":"https://todo.example.com"}`. Reload EventZoid and use the
+globe icon or **EventZoid: Open OpenTodo**. The command returns to the existing
+server tab, preserving its position in a split layout. Save the layout as an
+EventZoid workspace to return to it later.
+
+Sign in through OpenTodo. Keep passwords and setup tokens out of this file.
+Web Viewer shares its cookies with installed plugins, so use a trusted vault.
+EventZoid does not read or synchronize OpenTodo tasks.
+
 ## Todoist
 
 1. Run **EventZoid: Open Todoist** or click the list icon on the ribbon.

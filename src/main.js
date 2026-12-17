@@ -2262,7 +2262,7 @@ module.exports = class EventZoidPlugin extends Plugin {
     this.projects = new projects.Projects(this, data.projects);
     brainDump.register(this);
     home.register(this);
-    integrations.register(this);
+    await integrations.register(this);
     codexSessionsPrototype.registerCodexSessions(this);
     this.addCommand({ id: "open", name: "Open week view", callback: () => this.openWeek() });
     this.addCommand({ id: "scratch", name: "Open Memo", callback: () => this.openMode(SCRATCH_VIEW_TYPE) });
