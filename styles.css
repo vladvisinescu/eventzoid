@@ -1666,35 +1666,45 @@ button.eventzoid-workspace-load {
 }
 
 .eventzoid-sidebar-event-actions {
+  container: event-actions / inline-size;
   align-items: center;
-  border-block-start: 1px solid var(--background-modifier-border);
   display: flex;
-  gap: 3px;
-  margin-block-start: 8px;
-  padding-block-start: 6px;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-block-start: 4px;
 }
 
 .eventzoid-sidebar-event-actions button.eventzoid-sidebar-event-action {
-  background-color: transparent;
+  align-items: center;
+  background: transparent;
   border: 0;
   border-radius: 5px;
   box-shadow: none;
-  color: var(--text-muted);
-  display: grid;
-  flex: 0 0 28px;
+  color: color-mix(in srgb, var(--text-normal) 68%, var(--background-primary));
+  display: inline-flex;
+  flex: none;
+  font-size: 12px;
+  gap: 6px;
   height: 26px;
-  min-width: 0;
-  padding: 0;
-  place-items: center;
+  padding: 0 7px;
 }
 
-.eventzoid-sidebar-event-action span {
+.eventzoid-sidebar-event-action > [aria-hidden] {
   display: flex;
 }
 
 .eventzoid-sidebar-event-action svg {
-  height: 15px;
-  width: 15px;
+  height: 14px;
+  width: 14px;
+}
+
+/* Preserve one row of full-size targets in narrow inspectors. */
+@container event-actions (width < 280px) {
+  .eventzoid-action-label { display: none; }
+}
+
+@container event-actions (width < 360px) {
+  .eventzoid-sidebar-event-actions:has(> :nth-child(5)) .eventzoid-action-label { display: none; }
 }
 
 .eventzoid-sidebar-event-actions button.eventzoid-sidebar-event-action:is(:hover, :focus-visible) {

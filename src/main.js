@@ -1938,7 +1938,7 @@ class EventInspector {
       }
     }
     if (event.tags?.length && event.taskCalendarId) this.plugin.renderTaskTags(header, event.tags);
-    this.renderEventActions(header, event);
+    this.renderEventActions(event);
     if (event.seriesNoteKey) {
       this.renderNoteSection("This time", event.noteKey, "This occurrence");
       this.renderNoteSection("Series", event.seriesNoteKey, "Series");
@@ -2031,7 +2031,7 @@ class EventInspector {
     this.subtasks.render(children, this.day);
   }
 
-  renderEventActions(card, event) {
+  renderEventActions(event) {
     const actions = [];
     if (typeof event.meeting === "string" && /^https:\/\//i.test(event.meeting)) {
       actions.push({
@@ -2091,7 +2091,7 @@ class EventInspector {
       });
     }
     if (!actions.length) return;
-    const toolbar = card.createDiv({
+    const toolbar = this.context.createDiv({
       cls: "eventzoid-sidebar-event-actions", attr: { role: "group", "aria-label": "Event actions" },
     });
     for (const { icon, label, destructive, run } of actions) {
@@ -2100,6 +2100,8 @@ class EventInspector {
         attr: { type: "button", "aria-label": label, title: label },
       });
       setIcon(button.createSpan({ attr: { "aria-hidden": "true" } }), icon);
+      // Keep just the verb visible. The tooltip and accessible name identify the target.
+      if (!destructive) button.createSpan({ cls: "eventzoid-action-label", text: label.split(" ")[0] });
       button.addEventListener("click", run);
     }
   }

@@ -154,7 +154,7 @@ function find(element, predicate) {
   return element.children.map((child) => find(child, predicate)).find(Boolean);
 }
 
-test("the inline toolbar shows and dispatches only the actions available for each event", async () => {
+test("the toolbar below the event card shows and dispatches only available actions", async () => {
   const calls = [];
   const { plugin, week } = fixture(async (url) => { calls.push(["meeting", url]); });
   plugin.notesFor = () => [];
@@ -174,8 +174,14 @@ test("the inline toolbar shows and dispatches only the actions available for eac
     calendarId: "work", eventId: "meeting", etag: "revision", calendarWritable: true, timeWritable: true,
   };
   await plugin.showEventNotes(meeting, date, week);
+  const [card, actions, notes] = week.view.eventInspector.context.children;
+  assert.equal(card.className, "eventzoid-sidebar-event");
+  assert.equal(actions, toolbar());
+  assert.equal(notes.attributes["aria-label"], "Event notes");
   assert.deepEqual(labels(), ["Join meeting", "Reschedule", "Open in Google Calendar", "Edit Google event", "Delete Google event"]);
   const [join, reschedule, openGoogle, editGoogle, deleteGoogle] = toolbar().children;
+  assert.deepEqual(actions.children.map(button => button.children[1]?.textContent), ["Join", "Reschedule", "Open", "Edit", undefined]);
+  assert.equal(deleteGoogle.attributes.title, "Delete Google event");
   await join.click();
   reschedule.click();
   await openGoogle.click();
@@ -428,7 +434,8 @@ test("task details show nested subtasks after notes and a muted New note button"
   const [event] = calendar.visibleShadows([root], day, calendar.addDays(day, 1));
   await plugin.showEventNotes(plugin.decorateLocalEvent(event), date, week);
   const inspector = week.view.eventInspector;
-  const [, notes, subtasks] = inspector.context.children;
+  const [, actions, notes, subtasks] = inspector.context.children;
+  assert.equal(actions.attributes["aria-label"], "Event actions");
   assert.equal(notes.attributes["aria-label"], "Event notes");
   assert.equal(notes.children[0].children[1].className, "eventzoid-cta");
   assert.equal(subtasks.attributes["aria-label"], "Subtasks");
