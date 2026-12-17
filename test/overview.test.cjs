@@ -13,7 +13,7 @@ function load(name) {
     requireMock, mod, calendar, taskCalendars);
   return mod.exports;
 }
-const { parseDump, capture, changeIndent, insertIndentedLine, register } = load("brain-dump");
+const { parseDump, capture, changeIndent, backspaceIndent, alignPaste, insertIndentedLine, register } = load("brain-dump");
 const { Projects, stateOf } = load("projects");
 
 test("capture skips blank lines, accepts spaces and tabs, and never creates missing levels", () => {
@@ -37,6 +37,52 @@ function draftField(value, selectionStart = value.length, selectionEnd = selecti
     },
   };
 }
+
+test("the first line stays flush left with Tab and block selections", () => {
+  for (const value of ["", "Plan"]) {
+    const field = draftField(value);
+    changeIndent(field, false);
+    assert.equal(field.value, value);
+    assert.equal(field.selectionStart, value.length);
+  }
+  const field = draftField("Plan\nA\nB", 0, 8);
+  changeIndent(field, false);
+  assert.equal(field.value, "Plan\n    A\n    B");
+  assert.deepEqual([field.selectionStart, field.selectionEnd], [0, 16]);
+  changeIndent(field, true);
+  assert.equal(field.value, "Plan\nA\nB");
+});
+
+test("Backspace removes only the preceding indentation level, including on blank lines", () => {
+  for (const prefix of ["    ", "\t", "  "]) {
+    for (const title of ["", "Task"]) {
+      const field = draftField("Root\n\t" + prefix + title, 6 + prefix.length);
+      assert.equal(backspaceIndent(field), true);
+      assert.equal(field.value, "Root\n\t" + title);
+      assert.equal(field.selectionStart, 6);
+      assert.equal(backspaceIndent(field), true);
+      assert.equal(field.value, "Root\n" + title);
+      assert.equal(field.selectionStart, 5);
+      assert.equal(backspaceIndent(field), false);
+    }
+  }
+});
+
+test("Backspace leaves text, selections and column zero to the editor", () => {
+  const text = "Root\n    Task name";
+  for (const field of [draftField(text, 5), draftField(text, 14), draftField(text, 8, 10), draftField(text)]) {
+    assert.equal(backspaceIndent(field), false);
+    assert.equal(field.value, text);
+  }
+});
+
+test("pasted outlines can start flush left without turning siblings into children", () => {
+  const text = alignPaste("    Root\r\n        A\r\n    Next");
+  assert.equal(text, "Root\n    A\nNext");
+  assert.deepEqual(parseDump(text).map(row => row.depth), [0, 1, 0]);
+  assert.equal(alignPaste("\tA\n\t\tB"), "A\n\tB");
+  assert.equal(alignPaste("Plan\n    Task"), "Plan\n    Task");
+});
 
 test("Tab and Shift+Tab move just the selected lines", () => {
   const input = draftField("one\ntwo\nthree\nfour", 4, 14);

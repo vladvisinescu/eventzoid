@@ -34,7 +34,10 @@ function changeIndent(input, outdent) {
   const after = lastStart + value.slice(lastStart).match(/^[ \t]*/)[0].length;
   const block = value.slice(first, after);
   const lines = block.split("\n");
-  const changed = lines.map(line => outdent ? line.replace(/^(?:\t| {1,4})/, "") : INDENT + line);
+  const changed = lines.map((line, index) => {
+    if (outdent) return line.replace(/^(?:\t| {1,4})/, "");
+    return first === 0 && index === 0 ? line : INDENT + line;
+  });
   const replacement = changed.join("\n");
   if (replacement === block) return;
   const delta = replacement.length - block.length;
@@ -43,6 +46,24 @@ function changeIndent(input, outdent) {
   const to = Math.max(lastStart + delta - lastDelta, end + delta);
   replaceText(input, first, after, replacement);
   input.setSelectionRange(from, to, selectionDirection);
+}
+
+function backspaceIndent(input) {
+  const { value, selectionStart: start, selectionEnd: end } = input;
+  if (start !== end) return false;
+  const before = value.slice(0, start);
+  const prefix = before.slice(before.lastIndexOf("\n") + 1);
+  if (!/^[ \t]+$/.test(prefix)) return false;
+  const width = prefix.match(/(?:\t| {1,4})$/)[0].length;
+  replaceText(input, start - width, start, "");
+  return true;
+}
+
+function alignPaste(text) {
+  const prefix = text.match(/^[ \t]+/)?.[0];
+  if (!prefix) return text;
+  // Keep siblings aligned when pasting a whole indented outline at the top.
+  return text.split(/\r\n?|\n/).map(line => line.startsWith(prefix) ? line.slice(prefix.length) : line).join("\n");
 }
 
 function insertIndentedLine(input) {
@@ -80,7 +101,7 @@ class BrainDump extends Modal {
     this.titleEl.setText("Brain dump");
     const intro = this.contentEl.createDiv("eventzoid-dump-intro");
     setIcon(intro.createSpan(), "corner-down-right");
-    intro.createSpan({ text: "Enter keeps the current level. Tab indents. Shift+Tab outdents." });
+    intro.createSpan({ text: "Enter keeps the level. Tab indents. Shift+Tab or Backspace at the start outdents." });
     const input = this.contentEl.createEl("textarea", { attr: {
       rows: "10", placeholder: "What’s on your mind?", "aria-label": "Brain dump", spellcheck: "true",
     } });
@@ -92,6 +113,9 @@ class BrainDump extends Modal {
     button.createSpan({ text: "Add to Inbox" });
     button.createEl("kbd", { text: Platform.isMacOS ? "⌘ ↵" : "Ctrl ↵" });
     const update = () => {
+      // Deleting a title or a line break can expose leading spaces on line one.
+      const leading = input.value.match(/^[ \t]+/);
+      if (leading) input.setRangeText("", 0, leading[0].length, "preserve");
       this.plugin.dumpText = input.value;
       const rows = parseDump(input.value);
       count.setText(rows.length === 1 ? "1 task" : rows.length + " tasks");
@@ -121,6 +145,35 @@ class BrainDump extends Modal {
       } finally { plugin.dumpBusy = false; }
     };
     button.addEventListener("click", save);
+    input.addEventListener("beforeinput", event => {
+      if (event.isComposing || input.readOnly) return;
+      const { selectionStart: start, selectionEnd: end } = input;
+      if (event.inputType === "insertText" && start === 0 && /^[ \t]+$/.test(event.data)) {
+        event.preventDefault();
+      }
+      // Include exposed indentation in the same deletion so Undo restores both.
+      if (!event.inputType.startsWith("delete")) return;
+      let until;
+      if (start === 0 && end > 0) until = end;
+      else if (start === 1 && end === 1 && event.inputType === "deleteContentBackward") until = 1;
+      else if (start === 0 && end === 0 && event.inputType === "deleteContentForward") until = 1;
+      if (until && /[ \t]/.test(input.value[until])) {
+        event.preventDefault();
+        const spaces = input.value.slice(until).match(/^[ \t]+/)[0];
+        replaceText(input, 0, until + spaces.length, "");
+        if (this.plugin.dumpText !== input.value) update();
+      }
+    });
+    input.addEventListener("paste", event => {
+      if (input.readOnly || input.selectionStart !== 0) return;
+      const text = event.clipboardData?.getData("text/plain");
+      if (!text || !/^[ \t]/.test(text)) return;
+      event.preventDefault();
+      const aligned = alignPaste(text);
+      if (!aligned) return;
+      replaceText(input, 0, input.selectionEnd, aligned);
+      if (this.plugin.dumpText !== input.value) update();
+    });
     input.addEventListener("input", update);
     input.addEventListener("keydown", event => {
       if (event.isComposing || input.readOnly) return;
@@ -128,11 +181,14 @@ class BrainDump extends Modal {
         event.preventDefault();
         event.stopPropagation();
         save();
-      } else if ((event.key === "Tab" || event.key === "Enter") && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      } else if (!event.metaKey && !event.ctrlKey && !event.altKey) {
+        if (event.key === "Backspace") {
+          if (event.shiftKey || !backspaceIndent(input)) return;
+        } else if (event.key !== "Tab" && event.key !== "Enter") return;
         event.preventDefault();
         event.stopPropagation();
         if (event.key === "Tab") changeIndent(input, event.shiftKey);
-        else insertIndentedLine(input);
+        else if (event.key === "Enter") insertIndentedLine(input);
         if (this.plugin.dumpText !== input.value) update();
       }
     });
@@ -157,4 +213,4 @@ function register(plugin) {
     callback: plugin.openBrainDump });
 }
 
-module.exports = { register, parseDump, changeIndent, insertIndentedLine, capture };
+module.exports = { register, parseDump, changeIndent, backspaceIndent, alignPaste, insertIndentedLine, capture };
