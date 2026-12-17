@@ -19,6 +19,7 @@ class Element {
   }
   createEl(tag, options) {
     const element = new Element(options);
+    element.tag = tag;
     this.children.push(element);
     return element;
   }
@@ -153,6 +154,24 @@ function find(element, predicate) {
   if (predicate(element)) return element;
   return element.children.map((child) => find(child, predicate)).find(Boolean);
 }
+
+test("event details pair labels with values and omit empty fields when switching events", async () => {
+  const { plugin, week } = fixture();
+  plugin.notesFor = () => [];
+  const location = "Restaurant, 30 Carrer de la Marina, Barcelona";
+  await plugin.showEventNotes({ ...event, location, description: "  " }, date, week);
+  const details = () => find(week.view.eventInspector.context, node => node.tag === "dl").children;
+  assert.deepEqual(details().map(node => node.tag), ["dt", "dd", "dt", "dd", "dt", "dd"]);
+  const [calendarLabel, calendarValue, when, time, place, address] = details();
+  assert.equal(calendarLabel.textContent, "Calendar");
+  assert.equal(calendarValue.children[1].textContent, "Holiday");
+  assert.equal(when.textContent, "When");
+  assert.match(time.textContent, /All-day/);
+  assert.equal(place.textContent, "Location");
+  assert.equal(address.textContent, location);
+  await plugin.showEventNotes({ ...event, source: "zoho", location: "   ", allDay: false }, date, week);
+  assert.deepEqual(details().filter(node => node.tag === "dt").map(node => node.textContent), ["Calendar", "When"]);
+});
 
 test("the toolbar below the event card shows and dispatches only available actions", async () => {
   const calls = [];
@@ -523,6 +542,9 @@ test("Day shows a clickable parent without a checkbox and keeps multiline text i
   assert.equal(above.attributes["aria-label"], "Parent task");
   assert.equal(find(above, node => node.attributes?.type === "checkbox"), undefined);
   assert.equal(header.children[0].textContent, "Record");
+  const details = find(header, node => node.tag === "dl").children;
+  assert.equal(details[details.findIndex(node => node.textContent === "When") + 1].textContent, "Unscheduled");
+  assert.ok(details.some(node => node.tag === "dt" && node.textContent === "Description"));
   assert.equal(find(header, node => node.className === "eventzoid-description").textContent, child.description);
   await find(above, node => node.attributes?.["aria-label"] === "Plan").click();
   assert.equal(inspector.event.shadowId, parent.id);

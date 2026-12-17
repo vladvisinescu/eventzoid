@@ -1533,8 +1533,6 @@ button.eventzoid-workspace-load {
   display: flex;
   gap: 5px;
   align-items: center;
-  color: var(--text-muted);
-  margin: 0.6em 0;
 }
 
 .eventzoid-source-dot {
@@ -1651,6 +1649,7 @@ button.eventzoid-workspace-load {
 }
 
 .eventzoid-sidebar-event {
+  container: event-card / inline-size;
   --eventzoid-event-color: var(--interactive-accent);
   background: color-mix(in srgb, var(--eventzoid-event-color) 14%, var(--background-secondary));
   border: 1px solid var(--background-modifier-border);
@@ -1731,9 +1730,40 @@ button.eventzoid-workspace-load {
   margin: 0 0 5px;
 }
 
-.eventzoid-sidebar-event p,
-.eventzoid-sidebar-event .eventzoid-event-meta {
-  margin-block: 4px;
+.eventzoid-sidebar-event .eventzoid-event-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 5px 12px;
+  margin: 8px 0 0;
+  padding: 0;
+  line-height: 1.4;
+}
+
+.eventzoid-event-fields > :is(dt, dd) {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.eventzoid-event-fields > dt {
+  color: color-mix(in srgb, var(--text-normal) 68%, var(--background-primary));
+  font-size: var(--font-ui-smaller, 12px);
+  font-weight: 500;
+}
+
+.eventzoid-event-fields :is(.eventzoid-bullets, .eventzoid-project-shortcut, .eventzoid-task-tags) {
+  margin-block: 0;
+}
+
+@container event-card (width < 235px) {
+  .eventzoid-sidebar-event .eventzoid-event-fields {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 1px;
+  }
+  .eventzoid-event-fields > dt:not(:first-child) {
+    margin-block-start: 5px;
+  }
 }
 
 .eventzoid-note-toolbar {
@@ -2752,7 +2782,6 @@ button.eventzoid-day-task-toggle[aria-expanded="false"]:hover {
 
 .eventzoid-sidebar-event .eventzoid-task-tags {
   flex-wrap: wrap;
-  margin-block: 6px;
 }
 
 .eventzoid-sidebar-event .eventzoid-task-tags button {

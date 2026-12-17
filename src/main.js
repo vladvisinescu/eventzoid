@@ -38,24 +38,34 @@ function eventWhen(event) {
   return dates + (event.allDay ? " · All-day" : " · " + clock(event.startMs) + "–" + clock(event.endMs));
 }
 
+function eventField(fields, label, cls) {
+  fields.createEl("dt", { text: label });
+  return fields.createEl("dd", { cls });
+}
+
 function renderEventDetails(parent, event, editDescription) {
-  const meta = parent.createDiv("eventzoid-event-meta");
-  meta.createSpan("eventzoid-source-dot");
-  meta.createSpan({ text: event.calendar });
-  if (event.taskCancelled) meta.createSpan({ text: "Cancelled" });
-  else if (event.taskDone) meta.createSpan({ text: "Completed" });
-  else if (event.taskInProgress) meta.createSpan({ text: "In progress" });
-  parent.createEl("p", { text: event.taskUnscheduled ? "Unscheduled" : eventWhen(event) });
-  if (event.location) parent.createEl("p", { text: event.location });
-  if (editDescription) editDescription();
-  else if (event.description && event.taskCalendarId) {
-    parent.createEl("p", { cls: "eventzoid-description", text: event.description });
-  } else if (event.description) {
+  const fields = parent.createEl("dl", { cls: "eventzoid-event-fields" });
+  if (event.calendar?.trim()) {
+    const meta = eventField(fields, "Calendar", "eventzoid-event-meta");
+    meta.createSpan("eventzoid-source-dot");
+    meta.createSpan({ text: event.calendar });
+  }
+  eventField(fields, "When").setText(event.taskUnscheduled ? "Unscheduled" : eventWhen(event));
+  const status = event.taskCancelled ? "Cancelled" : event.taskDone ? "Completed" : event.taskInProgress ? "In progress" : null;
+  if (status) eventField(fields, "Status").setText(status);
+  if (event.location?.trim()) eventField(fields, "Location").setText(event.location.trim());
+  if (editDescription) {
+    editDescription(eventField(fields, "Description"));
+  } else if (event.description?.trim() && event.taskCalendarId) {
+    eventField(fields, "Description", "eventzoid-description").setText(event.description);
+  } else if (event.description?.trim()) {
     const template = parent.ownerDocument.createElement("template");
     template.innerHTML = event.description.replace(/<br\s*\/?\s*>|<\/(?:p|div)>/gi, "\n");
     for (const el of template.content.querySelectorAll("script,style")) el.remove();
-    parent.createEl("p", { cls: "eventzoid-description", text: template.content.textContent.trim() });
+    const text = template.content.textContent.trim();
+    if (text) eventField(fields, "Description", "eventzoid-description").setText(text);
   }
+  return fields;
 }
 
 function inputField(parent, labelText, type, value) {
@@ -1927,9 +1937,10 @@ class EventInspector {
     header.createEl("h3", { text: event.taskLabel || event.title });
     const managed = event.taskCalendarId && this.plugin.taskStore.entries.get(event.shadowId);
     const editable = managed?.bullets && event.description?.trim() === managed.editableRecord.description?.trim();
-    renderEventDetails(header, event, editable ? () => this.renderBullets(header, managed) : null);
+    const fields = renderEventDetails(header, event, editable ? field => this.renderBullets(field, managed) : null);
     const project = managed && this.plugin.projects?.find(managed.editableRecord.projectId);
-    if (project) this.plugin.projects.shortcut(header, project);
+    if (project) this.plugin.projects.shortcut(eventField(fields, "Project"), project);
+    if (event.tags?.length && event.taskCalendarId) this.plugin.renderTaskTags(eventField(fields, "Tags"), event.tags);
     if (event.series && managed?.history?.length) {
       const history = header.createEl("details", { cls: "eventzoid-completions" });
       history.createEl("summary", { text: "Completion history · " + managed.history.length });
@@ -1937,7 +1948,6 @@ class EventInspector {
         history.createDiv({ text: log.day + " · " + new Date(log.checkedAt).toLocaleString() });
       }
     }
-    if (event.tags?.length && event.taskCalendarId) this.plugin.renderTaskTags(header, event.tags);
     this.renderEventActions(event);
     if (event.seriesNoteKey) {
       this.renderNoteSection("This time", event.noteKey, "This occurrence");
