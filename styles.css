@@ -4260,7 +4260,19 @@ button.eventzoid-home-button { color: var(--text-muted); width: auto; gap: 5px; 
 .eventzoid-connection p { margin: 0; color: var(--text-muted); }
 .eventzoid-connection code { overflow-wrap: anywhere; user-select: all; }
 .eventzoid-connection-field { gap: 4px; font-size: var(--font-ui-small); }
-.eventzoid-connection input:not([type="checkbox"]) { width: 100%; }
+.eventzoid-connection-field input { width: 100%; }
+.eventzoid-connection input[type="color"] {
+  flex: none;
+  width: 34px;
+  height: 24px;
+  padding: 2px;
+  cursor: pointer;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+}
+.eventzoid-connection input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.eventzoid-connection input[type="color"]::-webkit-color-swatch { border: none; border-radius: 3px; }
+.eventzoid-connection .clickable-icon:disabled { opacity: 0.3; cursor: default; }
 .eventzoid-connection button.eventzoid-cta { justify-self: start; }
 
 @container eventzoid-todoist (max-width: 320px) {

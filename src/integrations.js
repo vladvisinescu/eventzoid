@@ -193,7 +193,7 @@ class ZohoModal extends Modal {
   async calendars(sources) {
     const root = this.contentEl;
     root.empty();
-    root.createEl("p", { text: "Read-only · Choose calendars to display in EventZoid." });
+    root.createEl("p", { text: "Choose calendars and colors for EventZoid. Changes won’t affect Zoho." });
     const list = root.createDiv("eventzoid-calendar-list");
     const status = root.createDiv({ cls: "eventzoid-form-status", attr: { role: "status" } });
     const actions = root.createDiv("eventzoid-dialog-actions");
@@ -209,16 +209,37 @@ class ZohoModal extends Modal {
       if (!account || !root.isConnected) return;
       status.setText(sources.length ? "" : "No calendars available.");
       const selected = new Set(account.selected);
+      const colors = new Map(Object.entries(account.colors ?? {}));
       for (const source of sources) {
-        const row = list.createEl("label", { cls: "eventzoid-calendar-choice" });
-        const check = row.createEl("input", { attr: { type: "checkbox" } });
+        const row = list.createDiv("eventzoid-task-calendar-row");
+        const label = row.createEl("label", { cls: "eventzoid-calendar-choice" });
+        const check = label.createEl("input", { attr: { type: "checkbox" } });
         check.checked = selected.has(source.uid);
         check.addEventListener("change", () => check.checked ? selected.add(source.uid) : selected.delete(source.uid));
-        row.createSpan("eventzoid-source-dot").style.setProperty("--eventzoid-event-color", source.color);
-        row.createSpan({ text: source.name });
+        const dot = label.createSpan("eventzoid-source-dot");
+        label.createSpan({ text: source.name, cls: "eventzoid-task-calendar-name", attr: { title: source.name } });
+        const picker = row.createEl("input", { attr: { type: "color",
+          "aria-label": "Color for " + source.name, title: "Choose a display color" } });
+        const reset = button(row, "Reset " + source.name + " to its Zoho color", () => {
+          colors.delete(source.uid);
+          picker.value = source.originalColor;
+          preview();
+        }, "rotate-ccw");
+        const preview = () => {
+          dot.style.setProperty("--eventzoid-event-color", picker.value);
+          reset.disabled = !colors.has(source.uid);
+        };
+        picker.value = source.color;
+        preview();
+        picker.addEventListener("input", () => {
+          if (picker.value === source.originalColor.toLowerCase()) colors.delete(source.uid);
+          else colors.set(source.uid, picker.value);
+          preview();
+        });
       }
       button(actions, "Apply and refresh", () => {
-        this.client.select([...selected]);
+        try { this.client.select([...selected], Object.fromEntries(colors)); }
+        catch { status.setText("Could not save your Zoho calendar choices."); return; }
         this.plugin.reloadZoho();
         this.close();
       });

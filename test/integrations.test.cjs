@@ -110,6 +110,37 @@ test("Zoho uses only read endpoints and selected calendars, with instance expans
   assert.equal(calls.length, 4);
 });
 
+test("Zoho display colors persist by ID across refresh and reset to the current provider color", async () => {
+  const secrets = storage();
+  const team = { ...source };
+  const other = { uid: "other", name: source.name, color: "#117733" };
+  const request = async opt => {
+    if (opt.method === "POST") return response(auth);
+    assert.equal(opt.method, "GET");
+    if (opt.url.includes("/events?")) return response({ events: [
+      { uid: "day", start: "20261214", end: "20261214" },
+      { uid: "timed", start: "20261214T120000", end: "20261214T130000" },
+    ] });
+    return response({ calendars: [team, other] });
+  };
+  const client = new zoho.Zoho(secrets, request);
+  await client.connect(account, "grant");
+  const ids = [team.uid, other.uid];
+  client.select(ids, { [team.uid]: "#8977ee", [other.uid]: "bad color" });
+  client.select([other.uid]);
+  client.select(ids);
+  team.name = "Renamed";
+  team.color = "#009999";
+  const reloaded = new zoho.Zoho(secrets, request);
+  const events = await reloaded.events(start, until);
+  assert.deepEqual(events.map(e => e.color), ["#8977ee", "#8977ee", other.color, other.color]);
+  assert.equal((await reloaded.list())[0].originalColor, team.color);
+  assert.deepEqual(reloaded.account().colors, { [team.uid]: "#8977ee" });
+  reloaded.select(ids, {});
+  assert.equal((await reloaded.events(start, until))[0].color, team.color);
+  assert.equal(reloaded.account().refresh, auth.refresh_token);
+});
+
 test("Zoho keeps all-day dates local, supports a midnight end and skips invalid events", () => {
   const record = { uid: "day", isallday: true, start: "20260329", end: "20260329" };
   const event = zoho.normalizeEvent(record, source);

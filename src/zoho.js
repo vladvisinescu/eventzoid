@@ -2,6 +2,7 @@ const { dateKey, civilDate, startOfDay, addDays, civilIndex } = typeof calendar 
 const KEY = "eventzoid-zoho";
 const REGIONS = { eu: "Europe", com: "United States", in: "India", "com.au": "Australia", "com.cn": "China" };
 const SCOPES = "ZohoCalendar.calendar.READ,ZohoCalendar.event.READ";
+const isColor = value => typeof value === "string" && /^#[a-f0-9]{6}$/i.test(value);
 
 function endpoint(service, region) {
   if (!Object.hasOwn(REGIONS, region)) throw new Error("Choose your Zoho data centre.");
@@ -110,9 +111,10 @@ class Zoho {
     return sources;
   }
 
-  select(ids) {
+  select(ids, colors) {
     const account = this.account();
     if (!account) throw new Error("Connect to Zoho first.");
+    if (colors) account.colors = Object.fromEntries(Object.entries(colors).filter(([, color]) => isColor(color)));
     this.secrets.setSecret(KEY, JSON.stringify({ ...account, selected: ids }));
   }
 
@@ -141,10 +143,14 @@ class Zoho {
     if (!account) return [];
     const result = await this.get(account, token || await this.access(account), "", { category: "all" });
     if (!Array.isArray(result?.calendars)) throw new Error("Could not read the Zoho calendar list.");
-    return result.calendars.filter(c => c.uid && c.status !== false).map(c => ({
-      uid: c.uid, name: c.name || "Untitled", isdefault: c.isdefault,
-      color: /^#[a-f0-9]{6}$/i.test(c.color) ? c.color : "#639ad7",
-    }));
+    return result.calendars.filter(c => c.uid && c.status !== false).map(c => {
+      const originalColor = isColor(c.color) ? c.color : "#639ad7";
+      const override = account.colors?.[c.uid];
+      return {
+        uid: c.uid, name: c.name || "Untitled", isdefault: c.isdefault,
+        originalColor, color: isColor(override) ? override : originalColor,
+      };
+    });
   }
 
   async events(first, after, onPartialFailure) {

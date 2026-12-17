@@ -22,6 +22,8 @@ The checkbox completes a task in Todoist. [Todoist advances recurring tasks and 
 3. On **Generate Code**, request only `ZohoCalendar.calendar.READ,ZohoCalendar.event.READ`. Paste the short-lived code into EventZoid and choose **Connect read-only**.
 4. Choose calendars and select **Apply and refresh**. The default calendar starts selected when available.
 
+Click the color swatch beside a calendar to choose its display color, then select **Apply and refresh**. The reset arrow restores the current Zoho color. Closing the dialog without applying discards edits. Colors stay with the connection on this device and never change the calendar in Zoho.
+
 Week shows the selected calendars alongside local and Google events. Home includes timed events in its schedule. Day shows all-day events. Run **EventZoid: Refresh Zoho calendars** for changes made elsewhere. [Zoho's expanded recurring events](https://www.zoho.com/calendar/help/api/get-events-list.html) can have fewer details. EventZoid only reads calendar data. Local event notes stay in Obsidian.
 
 Each integration is optional. Credentials use Obsidian secret storage. **Disconnect** clears local credentials. To revoke access at the provider, regenerate your Todoist API token or revoke the Zoho authorization.
