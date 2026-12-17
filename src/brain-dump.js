@@ -15,6 +15,48 @@ function parseDump(text) {
   return rows;
 }
 
+// Measure tabs the same way as the Inbox parser. Track both ends of a
+// selection while trimming excess indentation, including on following lines.
+function limitIndent(value, start = 0, end = start) {
+  const parents = [];
+  let removed = 0;
+  const text = value.replace(/^[ \t]*/gm, (prefix, offset) => {
+    const width = prefix.replace(/\t/g, INDENT).length;
+    // Remember original widths so equally over-indented siblings stay siblings.
+    while (parents.length && parents.at(-1).width >= width) parents.pop();
+    const maximum = offset === 0 ? 0 : (parents.at(-1)?.allowed ?? 0) + INDENT.length;
+    const allowed = Math.min(width, maximum);
+    parents.push({ width, allowed });
+    if (width === allowed) return prefix;
+    let keep = prefix.length, columns = width;
+    while (columns > allowed) columns -= prefix[--keep] === "\t" ? INDENT.length : 1;
+    const trimmed = prefix.slice(0, keep) + " ".repeat(allowed - columns);
+    const line = offset - removed;
+    const shift = position => {
+      if (position <= line) return position;
+      return Math.max(line, position + trimmed.length - prefix.length);
+    };
+    start = shift(start);
+    end = shift(end);
+    removed += prefix.length - trimmed.length;
+    return trimmed;
+  });
+  return { text, start, end };
+}
+
+function edit(input, from, to, replacement, start = from + replacement.length, end = start) {
+  const { value, selectionDirection } = input;
+  const next = limitIndent(value.slice(0, from) + replacement + value.slice(to), start, end);
+  if (next.text === value) return;
+  // Include any affected descendants in the same undo operation.
+  let head = 0, tail = 0;
+  while (head < from && value[head] === next.text[head]) head++;
+  while (tail < value.length - to && tail < next.text.length - head &&
+    value[value.length - tail - 1] === next.text[next.text.length - tail - 1]) tail++;
+  replaceText(input, head, value.length - tail, next.text.slice(head, next.text.length - tail));
+  input.setSelectionRange(next.start, next.end, selectionDirection);
+}
+
 function replaceText(input, from, to, text) {
   // Use Chromium's editing history so the user can undo an indent as one edit.
   const doc = input.ownerDocument;
@@ -26,7 +68,7 @@ function replaceText(input, from, to, text) {
 }
 
 function changeIndent(input, outdent) {
-  const { value, selectionStart: start, selectionEnd: end, selectionDirection } = input;
+  const { value, selectionStart: start, selectionEnd: end } = input;
   const first = value.slice(0, start).lastIndexOf("\n") + 1;
   const last = end > start && value[end - 1] === "\n" ? end - 1 : end;
   const lastStart = value.slice(0, last).lastIndexOf("\n") + 1;
@@ -34,18 +76,19 @@ function changeIndent(input, outdent) {
   const after = lastStart + value.slice(lastStart).match(/^[ \t]*/)[0].length;
   const block = value.slice(first, after);
   const lines = block.split("\n");
-  const changed = lines.map((line, index) => {
-    if (outdent) return line.replace(/^(?:\t| {1,4})/, "");
-    return first === 0 && index === 0 ? line : INDENT + line;
-  });
+  // Cap the selected lines before including the rest of the draft. A blocked
+  // Tab on a parent must not make its unselected child look like a sibling.
+  const changed = outdent
+    ? lines.map(line => line.replace(/^(?:\t| {1,4})/, ""))
+    : limitIndent(value.slice(0, first) + block.replace(/^[ \t]*/gm, (prefix, offset) =>
+        first + offset === 0 ? prefix : prefix + INDENT)).text.slice(first).split("\n");
   const replacement = changed.join("\n");
   if (replacement === block) return;
   const delta = replacement.length - block.length;
   const from = Math.max(first, start + changed[0].length - lines[0].length);
   const lastDelta = changed.at(-1).length - lines.at(-1).length;
   const to = Math.max(lastStart + delta - lastDelta, end + delta);
-  replaceText(input, first, after, replacement);
-  input.setSelectionRange(from, to, selectionDirection);
+  edit(input, first, after, replacement, from, to);
 }
 
 function backspaceIndent(input) {
@@ -55,7 +98,7 @@ function backspaceIndent(input) {
   const prefix = before.slice(before.lastIndexOf("\n") + 1);
   if (!/^[ \t]+$/.test(prefix)) return false;
   const width = prefix.match(/(?:\t| {1,4})$/)[0].length;
-  replaceText(input, start - width, start, "");
+  edit(input, start - width, start, "");
   return true;
 }
 
@@ -70,7 +113,7 @@ function insertIndentedLine(input) {
   const { value, selectionStart: start, selectionEnd: end } = input;
   const before = value.slice(0, start);
   const indent = before.slice(before.lastIndexOf("\n") + 1).match(/^[ \t]*/)[0];
-  replaceText(input, start, end, "\n" + indent);
+  edit(input, start, end, "\n" + indent);
 }
 
 async function capture(plugin, draft) {
@@ -101,7 +144,7 @@ class BrainDump extends Modal {
     this.titleEl.setText("Brain dump");
     const intro = this.contentEl.createDiv("eventzoid-dump-intro");
     setIcon(intro.createSpan(), "corner-down-right");
-    intro.createSpan({ text: "Enter keeps the level. Tab indents. Shift+Tab or Backspace at the start outdents." });
+    intro.createSpan({ text: "Tab indents up to one level past the previous line. Shift+Tab or Backspace at the start outdents." });
     const input = this.contentEl.createEl("textarea", { attr: {
       rows: "10", placeholder: "What’s on your mind?", "aria-label": "Brain dump", spellcheck: "true",
     } });
@@ -113,9 +156,13 @@ class BrainDump extends Modal {
     button.createSpan({ text: "Add to Inbox" });
     button.createEl("kbd", { text: Platform.isMacOS ? "⌘ ↵" : "Ctrl ↵" });
     const update = () => {
-      // Deleting a title or a line break can expose leading spaces on line one.
-      const leading = input.value.match(/^[ \t]+/);
-      if (leading) input.setRangeText("", 0, leading[0].length, "preserve");
+      // Also cover native edits such as drag-and-drop and composition.
+      const next = limitIndent(input.value, input.selectionStart, input.selectionEnd);
+      if (next.text !== input.value) {
+        const direction = input.selectionDirection;
+        input.setRangeText(next.text, 0, input.value.length);
+        input.setSelectionRange(next.start, next.end, direction);
+      }
       this.plugin.dumpText = input.value;
       const rows = parseDump(input.value);
       count.setText(rows.length === 1 ? "1 task" : rows.length + " tasks");
@@ -148,30 +195,33 @@ class BrainDump extends Modal {
     input.addEventListener("beforeinput", event => {
       if (event.isComposing || input.readOnly) return;
       const { selectionStart: start, selectionEnd: end } = input;
-      if (event.inputType === "insertText" && start === 0 && /^[ \t]+$/.test(event.data)) {
-        event.preventDefault();
-      }
-      // Include exposed indentation in the same deletion so Undo restores both.
-      if (!event.inputType.startsWith("delete")) return;
-      let until;
-      if (start === 0 && end > 0) until = end;
-      else if (start === 1 && end === 1 && event.inputType === "deleteContentBackward") until = 1;
-      else if (start === 0 && end === 0 && event.inputType === "deleteContentForward") until = 1;
-      if (until && /[ \t]/.test(input.value[until])) {
-        event.preventDefault();
-        const spaces = input.value.slice(until).match(/^[ \t]+/)[0];
-        replaceText(input, 0, until + spaces.length, "");
-        if (this.plugin.dumpText !== input.value) update();
-      }
+      let from = start, to = end, text = "";
+      if (event.inputType === "insertText" && /^[ \t]+$/.test(event.data)) {
+        if (start === 0) return event.preventDefault();
+        text = event.data;
+      } else if (event.inputType.startsWith("delete")) {
+        if (start === end) {
+          if (event.inputType === "deleteContentBackward" && start) from--;
+          else if (event.inputType === "deleteContentForward" && end < input.value.length) to++;
+          else return;
+        }
+      } else return;
+      const proposed = input.value.slice(0, from) + text + input.value.slice(to);
+      if (limitIndent(proposed, from).text === proposed) return;
+      event.preventDefault();
+      if (text && start === end) return;
+      edit(input, from, to, text);
+      if (this.plugin.dumpText !== input.value) update();
     });
     input.addEventListener("paste", event => {
-      if (input.readOnly || input.selectionStart !== 0) return;
+      if (input.readOnly) return;
       const text = event.clipboardData?.getData("text/plain");
-      if (!text || !/^[ \t]/.test(text)) return;
+      if (!text) return;
       event.preventDefault();
-      const aligned = alignPaste(text);
+      const normalized = text.replace(/\r\n?/g, "\n");
+      const aligned = input.selectionStart === 0 ? alignPaste(normalized) : normalized;
       if (!aligned) return;
-      replaceText(input, 0, input.selectionEnd, aligned);
+      edit(input, input.selectionStart, input.selectionEnd, aligned);
       if (this.plugin.dumpText !== input.value) update();
     });
     input.addEventListener("input", update);
@@ -213,4 +263,4 @@ function register(plugin) {
     callback: plugin.openBrainDump });
 }
 
-module.exports = { register, parseDump, changeIndent, backspaceIndent, alignPaste, insertIndentedLine, capture };
+module.exports = { register, parseDump, limitIndent, changeIndent, backspaceIndent, alignPaste, insertIndentedLine, capture };

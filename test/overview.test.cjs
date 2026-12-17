@@ -13,7 +13,7 @@ function load(name) {
     requireMock, mod, calendar, taskCalendars);
   return mod.exports;
 }
-const { parseDump, capture, changeIndent, backspaceIndent, alignPaste, insertIndentedLine, register } = load("brain-dump");
+const { parseDump, capture, limitIndent, changeIndent, backspaceIndent, alignPaste, insertIndentedLine, register } = load("brain-dump");
 const { Projects, stateOf } = load("projects");
 
 test("capture skips blank lines, accepts spaces and tabs, and never creates missing levels", () => {
@@ -109,11 +109,62 @@ test("Tab moves the whole task from the middle or end of its title", () => {
   }
 });
 
+test("repeated Tab cannot skip a parent, but a new line can go one level deeper", () => {
+  const field = draftField("Root\nA", 5);
+  changeIndent(field, false);
+  changeIndent(field, false);
+  assert.equal(field.value, "Root\n    A");
+  assert.equal(field.selectionStart, 9);
+  field.setSelectionRange(10, 10);
+  insertIndentedLine(field);
+  changeIndent(field, false);
+  changeIndent(field, false);
+  assert.equal(field.value, "Root\n    A\n        ");
+  assert.equal(field.selectionStart, field.value.length);
+  field.setSelectionRange(9, 9);
+  changeIndent(field, false);
+  assert.equal(field.value, "Root\n    A\n        ");
+  assert.equal(field.selectionStart, 9);
+});
+
+test("block indent respects the cap and preserves the selection and sibling depths", () => {
+  const text = "Root\n    A\n    B\nNext";
+  const field = draftField(text, 5, text.indexOf("Next"));
+  changeIndent(field, false);
+  assert.equal(field.value, text);
+  assert.deepEqual([field.selectionStart, field.selectionEnd], [5, text.indexOf("Next")]);
+  const mixed = draftField("Root\n    A\nB", 5, 12);
+  changeIndent(mixed, false);
+  assert.equal(mixed.value, "Root\n    A\n    B");
+  assert.deepEqual([mixed.selectionStart, mixed.selectionEnd, mixed.selectionDirection], [5, 16, "backward"]);
+});
+
+test("outdenting a parent fixes the affected descendants in the same edit", () => {
+  for (const apply of [field => changeIndent(field, true), backspaceIndent]) {
+    const field = draftField("Root\n    A\n        B\n            C\n        D\nNext", 9);
+    apply(field);
+    assert.equal(field.value, "Root\nA\n    B\n        C\n    D\nNext");
+    assert.equal(field.selectionStart, 5);
+  }
+});
+
+test("paste and manual input cap spaces and tabs and keep the caret in the title", () => {
+  const text = "Root\n\t\tA\n            B\n\t\tC\nNext";
+  const next = limitIndent(text, text.indexOf("A"), text.indexOf("Next"));
+  assert.equal(next.text, "Root\n\tA\n        B\n\tC\nNext");
+  assert.deepEqual([next.start, next.end], [next.text.indexOf("A"), next.text.indexOf("Next")]);
+  assert.equal(limitIndent("Root\n         ").text, "Root\n    ");
+  assert.equal(limitIndent("Root\n    A\n\n        B").text, "Root\n    A\n\n    B");
+  assert.equal(limitIndent("Root\n  A\n        B").text, "Root\n  A\n      B");
+});
+
 test("Enter keeps tabs and spaces and replaces the selection at the cursor", () => {
+  const parent = "Root\n    Parent\n";
   for (const prefix of ["", "  ", "\t", "    ", "\t    "]) {
-    const field = draftField("Root\n" + prefix + "ABCD", 6 + prefix.length, 8 + prefix.length);
+    const start = parent.length + prefix.length;
+    const field = draftField(parent + prefix + "ABCD", start + 1, start + 3);
     insertIndentedLine(field);
-    assert.equal(field.value, "Root\n" + prefix + "A\n" + prefix + "D");
+    assert.equal(field.value, parent + prefix + "A\n" + prefix + "D");
     assert.equal(field.selectionStart, field.value.length - 1);
     assert.equal(field.selectionEnd, field.selectionStart);
   }
