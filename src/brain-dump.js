@@ -1,12 +1,13 @@
 const { Modal, Notice, Platform, setIcon } = require("obsidian");
 const { randomUUID } = require("node:crypto");
+const INDENT = "    ";
 
 function parseDump(text) {
   const rows = [], stack = [];
   for (const line of text.split(/\r\n?|\n/)) {
     const title = line.trim();
     if (!title) continue;
-    const indent = line.match(/^[ \t]*/)[0].replace(/\t/g, "    ").length;
+    const indent = line.match(/^[ \t]*/)[0].replace(/\t/g, INDENT).length;
     while (stack.length && stack.at(-1) >= indent) stack.pop();
     rows.push({ title, depth: stack.length });
     stack.push(indent);
@@ -14,22 +15,41 @@ function parseDump(text) {
   return rows;
 }
 
-function changeIndent(input, outdent) {
-  const { value, selectionStart: start, selectionEnd: end } = input;
-  if (!outdent && start === end) {
-    input.setRangeText("    ", start, end, "end");
-    return;
+function replaceText(input, from, to, text) {
+  // Use Chromium's editing history so the user can undo an indent as one edit.
+  const doc = input.ownerDocument;
+  if (doc?.activeElement === input && doc.execCommand) {
+    input.setSelectionRange(from, to);
+    if (doc.execCommand(text ? "insertText" : "delete", false, text)) return;
   }
+  input.setRangeText(text, from, to, "end");
+}
+
+function changeIndent(input, outdent) {
+  const { value, selectionStart: start, selectionEnd: end, selectionDirection } = input;
   const first = value.slice(0, start).lastIndexOf("\n") + 1;
   const last = end > start && value[end - 1] === "\n" ? end - 1 : end;
-  const stop = value.indexOf("\n", last);
-  const after = stop < 0 ? value.length : stop;
-  const lines = value.slice(first, after).split("\n");
-  const changed = lines.map(line => outdent ? line.replace(/^(?:\t| {1,4})/, "") : "    " + line);
+  const lastStart = value.slice(0, last).lastIndexOf("\n") + 1;
+  // Only replace through the final line's leading whitespace, never its title.
+  const after = lastStart + value.slice(lastStart).match(/^[ \t]*/)[0].length;
+  const block = value.slice(first, after);
+  const lines = block.split("\n");
+  const changed = lines.map(line => outdent ? line.replace(/^(?:\t| {1,4})/, "") : INDENT + line);
   const replacement = changed.join("\n");
-  input.setRangeText(replacement, first, after);
+  if (replacement === block) return;
+  const delta = replacement.length - block.length;
   const from = Math.max(first, start + changed[0].length - lines[0].length);
-  input.setSelectionRange(from, Math.max(from, end + replacement.length - (after - first)));
+  const lastDelta = changed.at(-1).length - lines.at(-1).length;
+  const to = Math.max(lastStart + delta - lastDelta, end + delta);
+  replaceText(input, first, after, replacement);
+  input.setSelectionRange(from, to, selectionDirection);
+}
+
+function insertIndentedLine(input) {
+  const { value, selectionStart: start, selectionEnd: end } = input;
+  const before = value.slice(0, start);
+  const indent = before.slice(before.lastIndexOf("\n") + 1).match(/^[ \t]*/)[0];
+  replaceText(input, start, end, "\n" + indent);
 }
 
 async function capture(plugin, draft) {
@@ -60,7 +80,7 @@ class BrainDump extends Modal {
     this.titleEl.setText("Brain dump");
     const intro = this.contentEl.createDiv("eventzoid-dump-intro");
     setIcon(intro.createSpan(), "corner-down-right");
-    intro.createSpan({ text: "One task per line. Indent with Tab to add subtasks." });
+    intro.createSpan({ text: "Enter keeps the current level. Tab indents. Shift+Tab outdents." });
     const input = this.contentEl.createEl("textarea", { attr: {
       rows: "10", placeholder: "What’s on your mind?", "aria-label": "Brain dump", spellcheck: "true",
     } });
@@ -108,10 +128,12 @@ class BrainDump extends Modal {
         event.preventDefault();
         event.stopPropagation();
         save();
-      } else if (event.key === "Tab" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      } else if ((event.key === "Tab" || event.key === "Enter") && !event.metaKey && !event.ctrlKey && !event.altKey) {
         event.preventDefault();
-        changeIndent(input, event.shiftKey);
-        update();
+        event.stopPropagation();
+        if (event.key === "Tab") changeIndent(input, event.shiftKey);
+        else insertIndentedLine(input);
+        if (this.plugin.dumpText !== input.value) update();
       }
     });
     update();
@@ -135,4 +157,4 @@ function register(plugin) {
     callback: plugin.openBrainDump });
 }
 
-module.exports = { register, parseDump, changeIndent, capture };
+module.exports = { register, parseDump, changeIndent, insertIndentedLine, capture };

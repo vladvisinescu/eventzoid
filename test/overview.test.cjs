@@ -13,7 +13,7 @@ function load(name) {
     requireMock, mod, calendar, taskCalendars);
   return mod.exports;
 }
-const { parseDump, capture, changeIndent, register } = load("brain-dump");
+const { parseDump, capture, changeIndent, insertIndentedLine, register } = load("brain-dump");
 const { Projects, stateOf } = load("projects");
 
 test("capture skips blank lines, accepts spaces and tabs, and never creates missing levels", () => {
@@ -25,16 +25,69 @@ test("capture skips blank lines, accepts spaces and tabs, and never creates miss
   assert.deepEqual(plugin.command.hotkeys, [{ modifiers: ["Mod", "Shift"], key: "B" }]);
 });
 
-test("Tab and Shift+Tab move just the selected lines", () => {
-  const input = {
-    value: "one\ntwo\nthree\nfour", selectionStart: 4, selectionEnd: 14,
-    setRangeText(text, start, end) { this.value = this.value.slice(0,start) + text + this.value.slice(end); },
-    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
+function draftField(value, selectionStart = value.length, selectionEnd = selectionStart) {
+  return {
+    value, selectionStart, selectionEnd, selectionDirection: "backward",
+    setRangeText(text, start, end) {
+      this.value = this.value.slice(0, start) + text + this.value.slice(end);
+      this.setSelectionRange(start + text.length, start + text.length);
+    },
+    setSelectionRange(start, end, direction) {
+      this.selectionStart = start; this.selectionEnd = end; this.selectionDirection = direction;
+    },
   };
+}
+
+test("Tab and Shift+Tab move just the selected lines", () => {
+  const input = draftField("one\ntwo\nthree\nfour", 4, 14);
   changeIndent(input, false);
   assert.equal(input.value, "one\n    two\n    three\nfour");
+  assert.equal(input.selectionDirection, "backward");
+  assert.deepEqual([input.selectionStart, input.selectionEnd], [8, 22]);
   changeIndent(input, true);
   assert.equal(input.value, "one\ntwo\nthree\nfour");
+  assert.deepEqual([input.selectionStart, input.selectionEnd], [4, 14]);
+});
+
+test("Tab moves the whole task from the middle or end of its title", () => {
+  for (const cursor of [5, 7, 10]) {
+    const field = draftField("Plan\nDraft", cursor);
+    changeIndent(field, false);
+    assert.equal(field.value, "Plan\n    Draft");
+    assert.equal(field.selectionStart, cursor + 4);
+    assert.equal(field.selectionEnd, cursor + 4);
+    changeIndent(field, true);
+    changeIndent(field, true);
+    assert.equal(field.value, "Plan\nDraft");
+    assert.equal(field.selectionStart, cursor);
+  }
+});
+
+test("Enter keeps tabs and spaces and replaces the selection at the cursor", () => {
+  for (const prefix of ["", "  ", "\t", "    ", "\t    "]) {
+    const field = draftField("Root\n" + prefix + "ABCD", 6 + prefix.length, 8 + prefix.length);
+    insertIndentedLine(field);
+    assert.equal(field.value, "Root\n" + prefix + "A\n" + prefix + "D");
+    assert.equal(field.selectionStart, field.value.length - 1);
+    assert.equal(field.selectionEnd, field.selectionStart);
+  }
+});
+
+test("repeated Enter and outdent on a blank line keep the intended Inbox hierarchy", () => {
+  const field = draftField("Plan\n    Write\n        Detail");
+  insertIndentedLine(field);
+  insertIndentedLine(field);
+  changeIndent(field, true);
+  assert.ok(field.value.endsWith("\n        \n    "));
+  assert.equal(field.selectionStart, field.value.length);
+  assert.deepEqual(parseDump(field.value + "Review").map(row => row.depth), [0, 1, 2, 1]);
+});
+
+test("outdent clamps both ends inside partial indentation to their own line", () => {
+  const field = draftField("  first\n    next", 1, 10);
+  changeIndent(field, true);
+  assert.equal(field.value, "first\nnext");
+  assert.deepEqual([field.selectionStart, field.selectionEnd], [0, 6]);
 });
 
 test("one capture writes one unscheduled tree, never routes to private calendars and retries are safe", async () => {
