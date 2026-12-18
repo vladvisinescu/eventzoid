@@ -43,7 +43,7 @@ function eventField(fields, label, cls) {
   return fields.createEl("dd", { cls });
 }
 
-function renderEventDetails(parent, event, editDescription) {
+function renderEventDetails(parent, event, renderDescription) {
   const fields = parent.createEl("dl", { cls: "eventzoid-event-fields" });
   if (event.calendar?.trim()) {
     const meta = eventField(fields, "Calendar", "eventzoid-event-meta");
@@ -54,8 +54,8 @@ function renderEventDetails(parent, event, editDescription) {
   const status = event.taskCancelled ? "Cancelled" : event.taskDone ? "Completed" : event.taskInProgress ? "In progress" : null;
   if (status) eventField(fields, "Status").setText(status);
   if (event.location?.trim()) eventField(fields, "Location").setText(event.location.trim());
-  if (editDescription) {
-    editDescription(eventField(fields, "Description"));
+  if (renderDescription) {
+    renderDescription(fields);
   } else if (event.description?.trim() && event.taskCalendarId) {
     eventField(fields, "Description", "eventzoid-description").setText(event.description);
   } else if (event.description?.trim()) {
@@ -1869,6 +1869,7 @@ class EventInspector {
   setContext(event, day, trigger) {
     this.contextRevision++;
     this.subtasks = null;
+    this.descriptionEditor = null;
     this.event = event;
     this.day = day;
     this.trigger = trigger;
@@ -1881,6 +1882,7 @@ class EventInspector {
     this.contextRevision++;
     this.panel.hidden = true;
     this.event = null;
+    this.descriptionEditor = null;
     this.trashDialog?.close();
     if (restoreFocus) {
       const target = this.trigger?.isConnected ? this.trigger : this.owner.scroller;
@@ -1907,7 +1909,9 @@ class EventInspector {
 
   renderContext() {
     if (this.panel.hidden || this.disposed) return;
-    if (this.editingBullet?.id === this.event?.shadowId && this.editingBullet?.revision === this.contextRevision) return;
+    const active = this.panel.ownerDocument.activeElement;
+    const editing = this.descriptionEditor?.contains(active);
+    this.descriptionTrigger = null;
     this.context.empty();
     if (this.event?.source === "shadow") {
       const { shadowId, occurrence } = this.event;
@@ -1936,8 +1940,9 @@ class EventInspector {
     header.toggleClass("is-task-event", Boolean(event.taskCalendarId));
     header.createEl("h3", { text: event.taskLabel || event.title });
     const managed = event.taskCalendarId && this.plugin.taskStore.entries.get(event.shadowId);
-    const editable = managed?.bullets && event.description?.trim() === managed.editableRecord.description?.trim();
-    const fields = renderEventDetails(header, event, editable ? field => this.renderBullets(field, managed) : null);
+    const fields = renderEventDetails(header, event, managed?.editableRecord
+      ? fields => this.renderTaskDescription(header, fields, event, managed.editableRecord) : null);
+    if (editing && active.isConnected) active.focus({ preventScroll: true });
     const project = managed && this.plugin.projects?.find(managed.editableRecord.projectId);
     if (project) this.plugin.projects.shortcut(eventField(fields, "Project"), project);
     if (event.tags?.length && event.taskCalendarId) this.plugin.renderTaskTags(eventField(fields, "Tags"), event.tags);
@@ -1958,59 +1963,72 @@ class EventInspector {
     if (showFamily) this.renderSubtasks(event);
   }
 
-  renderBullets(parent, entry) {
-    const id = entry.editableRecord.id;
-    const revision = this.contextRevision;
-    const expected = entry.bullets.map(b => b.text);
-    const list = parent.createDiv("eventzoid-bullets");
-    const values = expected.length ? expected : [""];
-    for (const [index, value] of values.entries()) {
-      const row = list.createDiv("eventzoid-bullet");
-      row.createSpan({ text: "•", attr: { "aria-hidden": "true" } });
-      const field = row.createEl("textarea", { attr: {
-        rows: "1", placeholder: "Add description…", "aria-label": "Description bullet " + (index + 1),
+  renderTaskDescription(header, fields, event, record) {
+    if (this.descriptionEditor) {
+      header.append(this.descriptionEditor);
+      return;
+    }
+    const text = event.description ?? "";
+    const populated = Boolean(text.trim());
+    const row = populated ? eventField(fields, "Description", "eventzoid-description-row") : header;
+    if (populated) row.createDiv({ cls: "eventzoid-description", text });
+    const label = populated ? "Edit description" : "Add description";
+    const trigger = row.createEl("button", {
+      cls: "eventzoid-description-action", attr: { type: "button", title: label, "aria-label": label },
+    });
+    setIcon(trigger, populated ? "pencil" : "plus");
+    if (!populated) trigger.createSpan({ text: label });
+    this.descriptionTrigger = trigger;
+    trigger.addEventListener("click", () => {
+      const editor = this.descriptionEditor = header.createDiv("eventzoid-description-editor");
+      const occurrence = event.series ? event.occurrence : null;
+      if (occurrence) editor.createSpan({ cls: "eventzoid-muted",
+        text: record.exceptions?.[occurrence] ? "This occurrence only" : "Series description" });
+      const field = editor.createEl("textarea", { attr: {
+        rows: "3", "aria-label": "Task description", placeholder: "Description",
       } });
-      field.value = value;
-      const session = { id, revision };
-      field.addEventListener("focus", () => { this.editingBullet = session; });
-      const save = async action => {
-        if (field.readOnly) return;
-        const text = field.value.replace(/[\r\n]+/g, " ");
-        if (this.editingBullet === session) this.editingBullet = null;
-        if (action === "save" && text === value) return;
-        field.readOnly = true;
+      field.value = text;
+      const actions = editor.createDiv("eventzoid-description-actions");
+      const cancel = actions.createEl("button", { cls: "eventzoid-description-action", text: "Cancel", attr: { type: "button" } });
+      const save = actions.createEl("button", { cls: "eventzoid-cta is-compact", text: "Save", attr: { type: "button" } });
+      const close = () => {
+        if (this.descriptionEditor !== editor) return;
+        this.descriptionEditor = null;
+        this.renderContext();
+        this.descriptionTrigger?.focus({ preventScroll: true });
+      };
+      const submit = async () => {
+        if (field.readOnly || this.descriptionEditor !== editor) return;
+        const description = field.value.trim();
+        if (description === text.trim()) return close();
+        field.readOnly = cancel.disabled = save.disabled = true;
         try {
-          await this.plugin.taskStore.editBullet(id, expected, index, text, action);
+          await this.plugin.taskStore.editDescription(record, occurrence, description);
           await this.plugin.refreshTaskCalendars();
-          if (revision !== this.contextRevision || action === "save") return;
-          const target = action === "insert" ? index + 1 : Math.max(index - 1, 0);
-          const fields = this.context.querySelectorAll(".eventzoid-bullet textarea");
-          const next = fields[Math.min(target, fields.length - 1)];
-          next?.focus();
-          if (next) next.setSelectionRange(next.value.length, next.value.length);
+          close();
         } catch (error) {
-          field.readOnly = false;
-          this.editingBullet = session;
+          field.readOnly = cancel.disabled = save.disabled = false;
           new Notice(error.message);
           if (field.isConnected) field.focus();
         }
       };
-      field.addEventListener("blur", () => save("save"));
-      field.addEventListener("keydown", event => {
-        if (event.isComposing) return;
-        if (event.key === "Escape") {
-          event.stopPropagation();
-          field.value = value;
-          field.blur();
-        } else if (event.key === "Enter") {
-          event.preventDefault();
-          save("insert");
-        } else if (event.key === "Backspace" && !field.value && expected.length) {
-          event.preventDefault();
-          save("remove");
+      cancel.addEventListener("click", close);
+      save.addEventListener("click", submit);
+      editor.addEventListener("keydown", key => {
+        if (key.isComposing) return;
+        if (key.key === "Escape") {
+          key.preventDefault();
+          key.stopPropagation();
+          if (!field.readOnly) close();
+        } else if (key.key === "Enter" && (key.metaKey || key.ctrlKey)) {
+          key.preventDefault();
+          key.stopPropagation();
+          submit();
         }
       });
-    }
+      this.renderContext();
+      field.focus();
+    });
   }
 
   renderParent(id) {

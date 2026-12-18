@@ -525,7 +525,7 @@ test("tags filter visible checkboxes once, including completed tasks and individ
   assert.equal(find(list, node => node.attributes?.title === "Add sub-task"), undefined);
 });
 
-test("Day shows a clickable parent without a checkbox and keeps multiline text in details", async () => {
+test("Day shows a clickable parent and opens a single description editor on demand", async () => {
   const { plugin, day } = fixture();
   plugin.taskVisibility = {};
   plugin.notesFor = () => [];
@@ -533,8 +533,9 @@ test("Day shows a clickable parent without a checkbox and keeps multiline text i
   const parent = { id: "root", title: "Plan", start: null, end: null };
   const child = { id: "child", title: "Record #music", description: "First <take>\nSecond take", start: null, end: null };
   plugin.taskStore = { entries: new Map([
-    [parent.id, { editableRecord: parent, calendar: category }],
-    [child.id, { editableRecord: child, calendar: category, parentId: parent.id }],
+    [parent.id, { editableRecord: parent, calendar: category, bullets: [] }],
+    [child.id, { editableRecord: child, calendar: category, parentId: parent.id,
+      bullets: child.description.split("\n").map(text => ({ text })) }],
   ]) };
   await plugin.showEventNotes(plugin.unscheduledTaskEvent(plugin.taskStore.entries.get(child.id)), date, day);
   const inspector = day.view.eventInspector;
@@ -545,9 +546,33 @@ test("Day shows a clickable parent without a checkbox and keeps multiline text i
   const details = find(header, node => node.tag === "dl").children;
   assert.equal(details[details.findIndex(node => node.textContent === "When") + 1].textContent, "Unscheduled");
   assert.ok(details.some(node => node.tag === "dt" && node.textContent === "Description"));
+  assert.equal(find(header, node => node.tag === "textarea"), undefined);
   assert.equal(find(header, node => node.className === "eventzoid-description").textContent, child.description);
-  await find(above, node => node.attributes?.["aria-label"] === "Plan").click();
+  const button = name => find(inspector.context, node => node.attributes?.["aria-label"] === name);
+  const input = () => find(inspector.context, node => node.tag === "textarea");
+  button("Edit description").click();
+  assert.equal(input().value, child.description);
+  input().value = "Discard this";
+  find(inspector.context, node => node.textContent === "Cancel").click();
+  assert.equal(input(), undefined);
+  assert.equal(find(inspector.context, node => node.className === "eventzoid-description").textContent, child.description);
+  await button("Plan").click();
   assert.equal(inspector.event.shadowId, parent.id);
+  assert.equal(find(inspector.context, node => node.textContent === "Description"), undefined);
+  assert.equal(input(), undefined);
+  plugin.taskStore.editDescription = async (record, occurrence, text) => {
+    assert.equal(record, parent);
+    assert.equal(occurrence, null);
+    record.description = text;
+  };
+  plugin.refreshTaskCalendars = async () => inspector.renderContext();
+  button("Add description").click();
+  input().value = "Part one\nPart two";
+  inspector.renderContext();
+  assert.equal(input().value, "Part one\nPart two");
+  await find(inspector.context, node => node.textContent === "Save").click();
+  assert.equal(input(), undefined);
+  assert.equal(find(inspector.context, node => node.className === "eventzoid-description").textContent, "Part one\nPart two");
 });
 
 async function projectsFixture(data = {}) {

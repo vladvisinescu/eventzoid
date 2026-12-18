@@ -299,13 +299,16 @@ test("sidebar edits preserve interleaved tasks, reject stale changes and protect
   await store.refresh();
   assert.equal(store.entries.get(task.id).record.description, "First\nSecond");
   assert.equal(store.entries.get("child").record.description, "Inner");
-  await store.editBullet(task.id, ["First", "Second"], 1, "Last");
+  const original = store.entries.get(task.id).editableRecord;
+  await store.editDescription(original, null, "First\nLast");
   assert.match(source.contents, /    - Inner\n  - Last\n    - Nested/);
-  await assert.rejects(store.editBullet(task.id, ["First", "Second"], 0, "Lost"), /changed/);
-  await assert.rejects(store.editBullet(task.id, ["First", "Last"], 1, "", "remove"), /nested/);
-  await store.editBullet(task.id, ["First", "Last"], 0, "Start", "insert");
-  await store.editBullet(task.id, ["Start", "", "Last"], 1, "", "remove");
+  await assert.rejects(store.editDescription(original, null, "Lost"), /changed/);
+  await store.refresh();
+  const updated = store.entries.get(task.id).editableRecord;
+  await assert.rejects(store.editDescription(updated, null, ""), /nested/);
+  await store.editDescription(updated, null, "Start\nLast\nExtra");
   assert.match(source.contents, /  - Start\n  - \[ \] Pick up/);
+  assert.match(source.contents, /  - Last\n    - Nested\n  - Extra/);
   await store.setChecked(task.id, true);
   assert.match(source.contents, /\[created:: \d{4}-\d\d-\d\d\] \[completion:: /);
   await store.setChecked(task.id, false);
@@ -314,6 +317,35 @@ test("sidebar edits preserve interleaved tasks, reject stale changes and protect
   assert.match(source.contents, /\[-\].*\[cancelled:: /);
   await store.setCancelled(task.id, false);
   assert.doesNotMatch(source.contents, /cancelled::/);
+});
+
+test("editing a description leaves a manually removed schedule and checkbox untouched", async () => {
+  const { store, files } = fixture(independent);
+  const id = await store.create("Studio", TASK_COLORS[3][1]);
+  await store.import(id, [task]);
+  const source = files.get("EventZoid Tasks/Studio.md");
+  source.contents = source.contents.replace(" [scheduled:: 2026-12-12]", "");
+  const before = source.contents;
+  await store.editDescription(task, null, "New text");
+  assert.equal(source.contents, before.replace(task.description, "New text"));
+});
+
+test("description edits keep the series and its exceptions separate and allow clearing text", async () => {
+  const { store } = fixture(independent);
+  const id = await store.create("Studio", TASK_COLORS[3][1]);
+  const date = "2026-12-19";
+  const series = { ...task, repeat: { type: "weekly", weekdays: [6], until: "" },
+    exceptions: { [date]: { title: "Special", start: date, end: date, allDay: true, description: "Once" } } };
+  await store.import(id, [series]);
+  await store.editDescription(series, "2026-12-12", "Default\nSecond line");
+  await store.editDescription(series, date, "");
+  await store.refresh();
+  const saved = store.entries.get(task.id).editableRecord;
+  assert.equal(saved.description, "Default\nSecond line");
+  assert.deepEqual(saved.exceptions[date], { ...series.exceptions[date], description: "" });
+  await store.editDescription(saved, "2026-12-12", "");
+  await store.refresh();
+  assert.equal(store.entries.get(task.id).editableRecord.description, "");
 });
 
 test("recurrence has one checkbox, durable per-date history and a fixed end date", async () => {

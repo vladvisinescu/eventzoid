@@ -1549,6 +1549,62 @@ button.eventzoid-workspace-load {
   white-space: pre-wrap;
 }
 
+.eventzoid-description-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+.eventzoid-description-row .eventzoid-description { min-width: 0; }
+
+button.eventzoid-description-action {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  padding: 0 4px;
+  height: 22px;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  font-size: var(--font-ui-smaller, 12px);
+}
+
+button.eventzoid-description-action,
+.eventzoid-description-editor .eventzoid-muted {
+  color: color-mix(in srgb, var(--text-normal) 68%, var(--background-primary));
+}
+
+.eventzoid-description-action svg { width: 13px; height: 13px; }
+.eventzoid-sidebar-event > .eventzoid-description-action { margin: 4px 0 0 -4px; }
+button.eventzoid-description-action:is(:hover, :focus-visible) {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.eventzoid-description-editor {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.eventzoid-description-editor textarea {
+  width: 100%;
+  min-width: 0;
+  max-height: 18em;
+  resize: vertical;
+  font: inherit;
+  line-height: 1.4;
+}
+
+.eventzoid-description-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .eventzoid-muted {
   color: var(--text-muted);
   font-size: var(--font-ui-small);
@@ -1752,7 +1808,7 @@ button.eventzoid-workspace-load {
   font-weight: 500;
 }
 
-.eventzoid-event-fields :is(.eventzoid-bullets, .eventzoid-project-shortcut, .eventzoid-task-tags) {
+.eventzoid-event-fields :is(.eventzoid-project-shortcut, .eventzoid-task-tags) {
   margin-block: 0;
 }
 
@@ -3908,27 +3964,6 @@ button.eventzoid-map-toggle[aria-pressed="true"] {
   flex-wrap: wrap;
   gap: 7px;
 }
-.eventzoid-bullets { display: grid; gap: 2px; margin-block: 6px; }
-.eventzoid-bullet { display: flex; gap: 3px; align-items: baseline; color: var(--text-muted); }
-.eventzoid-bullet textarea {
-  flex: 1;
-  min-width: 0;
-  width: 100%;
-  field-sizing: content;
-  resize: none;
-  overflow: auto;
-  min-height: 1.65em;
-  max-height: 18em;
-  line-height: 1.45;
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  padding: 2px 4px;
-  color: var(--text-normal);
-  font: inherit;
-  font-size: var(--font-ui-small);
-}
-.eventzoid-bullet textarea:is(:hover,:focus) { background: var(--background-modifier-hover); }
 .eventzoid-completions { font-size: var(--font-ui-smaller); color: var(--text-muted); margin: 4px 0; }
 .eventzoid-completions summary { cursor: pointer; }
 .eventzoid-event.is-note-task { --eventzoid-event-color: var(--text-muted); }

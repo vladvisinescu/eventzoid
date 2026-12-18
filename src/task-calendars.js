@@ -526,31 +526,27 @@ class TaskCalendarStore {
     return [...root.calendar.entries.values()].filter(({ index }) => index < root.index || index >= end);
   }
 
-  editBullet(id, expected, index, text, action = "save") {
+  editDescription(original, occurrence, description) {
     return this.write(async () => {
-      const previous = this.entries.get(id);
-      if (!previous) throw new Error("The task no longer exists.");
-      await this.process(previous.calendar, current => {
-        const entry = current.entries.get(id);
-        if (!entry || JSON.stringify(entry.bullets.map(b => b.text)) !== JSON.stringify(expected)) {
+      const { id } = original;
+      const task = this.entries.get(id);
+      if (!task) throw new Error("This task no longer exists.");
+      await this.process(task.calendar, calendar => {
+        const entry = calendar.entries.get(id);
+        if (!entry) throw new Error("This task no longer exists.");
+        const current = entry.editableRecord;
+        const previous = occurrence ? original.exceptions?.[occurrence] : undefined;
+        const override = occurrence ? current.exceptions?.[occurrence] : undefined;
+        if (repeating(original) !== repeating(current) || Boolean(previous) !== Boolean(override)
+          || override === null || (previous ?? original).description !== (override ?? current).description) {
           throw new Error("The description changed. Reopen this task before editing it.");
         }
-        const bullet = entry.bullets[index];
-        const at = bullet?.index ?? entry.index;
-        const end = branchEnd(current.lines, { index: at, indent: indentation(current.lines[at]) });
-        if (action === "remove") {
-          if (!bullet || end > at + 1) throw new Error("Edit this nested bullet in the source note.");
-          current.lines.splice(at, 1);
-          return;
-        }
-        if (bullet) current.lines[at] = bullet.prefix + bulletText(text);
-        if (!bullet || action === "insert") {
-          const prefix = bullet?.prefix ?? " ".repeat(entry.indent + 2) + "- ";
-          const lines = [prefix + (bullet ? "" : bulletText(text))];
-          if (!bullet && action === "insert") lines.push(prefix);
-          current.lines.splice(bullet ? end : at + 1, 0, ...lines);
-        }
-      });
+        // Keep the checkbox and its schedule untouched, including manual edits in Markdown.
+        if (!override) return rewriteBullets(calendar.lines, entry, description);
+        const details = JSON.parse(taskDetails.exec(entry.detailsLine)[2]);
+        details.exceptions[occurrence].description = description;
+        calendar.lines[entry.detailsIndex] = taskMetadata(id, details);
+      }, { syncProgress: false });
     });
   }
 
