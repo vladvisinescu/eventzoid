@@ -28,6 +28,8 @@ class ScratchView extends MarkdownView {
     this.openTabs = [];
     this.tabSessions = new WeakMap();
     this.canvasStates = new WeakMap();
+    this.mapFiles = new Set();
+    this.mapOverrides = new WeakMap();
     this.selectedFile = null;
     this.noteOpen = Promise.resolve();
     this.creating = false;
@@ -43,6 +45,25 @@ class ScratchView extends MarkdownView {
     this.contentEl.addClass("eventzoid-scratch");
 
     const toolbar = this.contentEl.createDiv("eventzoid-scratch-toolbar");
+    this.mapButton = toolbar.createEl("button", {
+      cls: "eventzoid-cta eventzoid-map-toggle",
+      attr: { type: "button", title: "Toggle live mind map for this memo", "aria-pressed": "false" },
+    });
+    setIcon(this.mapButton.createSpan({ attr: { "aria-hidden": "true" } }), "network");
+    this.mapButton.createSpan({ text: "Markmap" });
+    this.mapButton.hidden = true;
+    this.mapButton.addEventListener("click", () => {
+      const file = this.selectedFile;
+      if (file?.extension !== "md") return;
+      if (this.mapFiles.has(file)) this.mapFiles.delete(file);
+      else this.mapFiles.add(file);
+      this.syncMap();
+      this.app.workspace.requestSaveLayout();
+    });
+    this.mapPanel = this.contentEl.createDiv({
+      cls: "eventzoid-memo-map", attr: { role: "region", "aria-label": "Markmap preview" },
+    });
+    this.mapPanel.hidden = true;
     const actions = toolbar.createDiv("eventzoid-scratch-actions");
     this.newCanvasButton = actions.createEl("button", {
       cls: "eventzoid-cta", attr: { type: "button" },
@@ -91,17 +112,66 @@ class ScratchView extends MarkdownView {
     this.renderNotes();
     this.renderTabs();
 
-    const { vault } = this.app;
-    const update = (file) => { if (inScratch(file.path)) this.renderNotes(); };
+    const { vault, workspace } = this.app;
+    this.registerEvent(workspace.on("editor-change", (editor) => {
+      if (editor === this.editor) this.scheduleMap();
+    }));
+    this.registerEvent(workspace.on("css-change", () => this.scheduleMap()));
+    const update = (file) => {
+      if (inScratch(file.path)) this.renderNotes();
+      if (file === this.selectedFile) this.scheduleMap();
+    };
     this.registerEvent(vault.on("create", update));
     this.registerEvent(vault.on("modify", update));
     this.registerEvent(vault.on("rename", (file, oldPath) => {
       if (!inScratch(oldPath) && !inScratch(file.path)) return;
       const changedEditor = file === this.selectedFile && (file.extension === "canvas") !== !this.canvasPanel.hidden;
       if ((!isScratchFile(file) || changedEditor) && this.openTabs.includes(file)) this.closeTab(file, false);
+      else if (file === this.selectedFile) this.scheduleMap();
       this.renderNotes();
       this.renderTabs();
     }));
+  }
+
+  mapContent() {
+    const text = this.getMode() === "source" ? this.editor.getValue() : this.getViewData();
+    return [text, this.selectedFile.basename];
+  }
+
+  scheduleMap() {
+    this.map?.schedule(() => this.mapContent());
+  }
+
+  syncMap() {
+    const file = this.selectedFile;
+    const visible = file?.extension === "md" && this.mapFiles.has(file);
+    this.mapButton.hidden = file?.extension !== "md";
+    this.mapButton.setAttribute("aria-pressed", String(visible));
+    this.mapPanel.hidden = !visible;
+    this.contentEl.toggleClass("has-memo-map", visible);
+    if (this.map && (!visible || file !== this.mapFile)) {
+      this.map.destroy();
+      this.map = null;
+      this.contentEl.removeClass("is-map-only");
+    }
+    if (!visible) return;
+    this.mapFile = file;
+    if (!this.map) {
+      if (!this.mapOverrides.has(file)) this.mapOverrides.set(file, {});
+      this.map = getMemoMap().mount(this.mapPanel, this.mapOverrides.get(file));
+      const expand = this.mapPanel.createEl("button", {
+        cls: "eventzoid-map-expand clickable-icon", attr: { type: "button" },
+      });
+      const setExpanded = (expanded) => {
+        this.contentEl.toggleClass("is-map-only", expanded);
+        expand.title = expanded ? "Show memo beside map" : "Expand map";
+        expand.setAttribute("aria-label", expand.title);
+        setIcon(expand, expanded ? "columns-2" : "maximize-2");
+      };
+      setExpanded(false);
+      expand.addEventListener("click", () => setExpanded(!this.contentEl.classList.contains("is-map-only")));
+    }
+    this.map.render(...this.mapContent());
   }
 
   files() {
@@ -110,7 +180,11 @@ class ScratchView extends MarkdownView {
   }
 
   getState() {
-    return { ...super.getState(), file: this.selectedFile?.path ?? null, scratchTabs: this.openTabs.map(({ path }) => path) };
+    return {
+      ...super.getState(), file: this.selectedFile?.path ?? null,
+      scratchTabs: this.openTabs.map(({ path }) => path),
+      scratchMaps: [...this.mapFiles].map(({ path }) => path),
+    };
   }
 
   async setState(state, result) {
@@ -129,6 +203,9 @@ class ScratchView extends MarkdownView {
     await super.setState({ ...state, file: isCanvas ? null : file?.path ?? null, mode: state.mode ?? "source" }, result);
     this.selectedFile = file;
     this.openTabs = tabs;
+    const maps = new Set(Array.isArray(state.scratchMaps) ? state.scratchMaps : []);
+    this.mapFiles = new Set(tabs.filter((tab) => tab.extension === "md" && maps.has(tab.path)));
+    this.syncMap();
     this.canvasPanel.hidden = !isCanvas;
     this.contentEl.toggleClass("is-canvas", isCanvas);
     if (isCanvas && !this.canvasView) await this.mountCanvas(file);
@@ -150,6 +227,8 @@ class ScratchView extends MarkdownView {
 
   async onClose() {
     this.closing = true;
+    this.map?.destroy();
+    this.map = null;
     this.trashDialog?.close();
     try {
       await this.closeCanvas();
@@ -414,6 +493,7 @@ class ScratchView extends MarkdownView {
       const tabs = this.openTabs.filter((open) => open !== file);
       const active = this.selectedFile === file;
       this.tabSessions.delete(file);
+      this.mapOverrides.delete(file);
       return { file: active ? tabs[index] ?? tabs.at(-1) ?? null : this.selectedFile, tabs };
     }, focus ? "tab" : null);
   }

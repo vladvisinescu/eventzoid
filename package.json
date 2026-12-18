@@ -1,9 +1,17 @@
 {
   "name": "eventzoid",
-  "version": "0.10.7",
+  "version": "0.10.8",
   "private": true,
   "scripts": {
     "build": "node scripts/build.cjs",
     "test": "node --test"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "dependencies": {
+    "@markmap/parse": "1.1.2",
+    "@markmap/toolbar": "1.1.2",
+    "@markmap/view": "1.1.2"
   }
 }

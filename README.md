@@ -4,7 +4,7 @@ EventZoid is an Obsidian Desktop week calendar with Google and Zoho calendars, a
 
 ## Build and test
 
-Run `node scripts/build.cjs` and `node --test`. The plugin package is built in `dist/eventzoid/`. For a manual install, copy that folder into the test vault’s `.obsidian/plugins/`, then enable **EventZoid** under **Settings → Community plugins**. Open it with **EventZoid: Open week view** in the command palette.
+Install dependencies with `pnpm install --frozen-lockfile`, then run `node scripts/build.cjs` and `node --test`. The plugin package is built in `dist/eventzoid/`. For a manual install, copy that folder into the test vault’s `.obsidian/plugins/`, then enable **EventZoid** under **Settings → Community plugins**. Open it with **EventZoid: Open week view** in the command palette.
 
 ## OpenTodo
 
@@ -129,6 +129,12 @@ Open **EventZoid: Open Projects** from the command palette or use the folder ico
 Run **EventZoid: Open Memo** or use the Memo ribbon icon. Memo opens the most recently edited item beside a list grouped by day of last edit. Click a memo to open its tab. Middle-click a tab or use its close button to close it. **New memo** creates an ordinary Markdown file in `EventZoid Scratch/` and opens it in a Memo tab. Use the calendar ribbon icon or **EventZoid: Open week view** to return to the calendar.
 
 To make your New note shortcut open Memo from anywhere in the vault, move the binding from Obsidian’s **Create new note** to **EventZoid: New memo** in **Settings → Hotkeys**.
+
+**Markmap** toggles a live [mind map](https://github.com/markmap/markmap) for the current Markdown memo. Use a single `#` heading as the root, then add subheadings, nested bullets or tasks to create branches. A list without a heading uses the memo name. Paragraphs appear in note popovers. The preview uses local code and shows alt text for images.
+
+Use **Theme** and **Layout** above the map to preview different styles without editing the memo. Choices last until the memo tab closes or the view reloads. Pick **Use note setting** to restore the YAML value or the default for either dropdown.
+
+Click a branch circle to fold it, drag to pan, or use the controls to zoom, fit and expand the tree. The top-right button expands the map or brings back the editor. Edit the Markdown to change the map. Only the memo is saved. The preview follows each open memo tab and stacks below the text in narrow panes.
 
 **New canvas** saves a `.canvas` file in `EventZoid Scratch/` and opens the native Canvas editor in a Memo tab. Canvases appear in the same date-grouped list as your memos. Enable the built-in **Canvas** plugin to create or open them.
 
