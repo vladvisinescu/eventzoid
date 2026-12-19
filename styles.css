@@ -1158,6 +1158,21 @@ button.eventzoid-cta {
   margin: 0;
 }
 
+.eventzoid-dialog-heading .eventzoid-task-delete {
+  margin-inline-start: auto;
+  align-self: center;
+  width: 28px;
+  height: 28px;
+  padding: 4px;
+  color: color-mix(in srgb, var(--text-normal) 68%, var(--background-primary));
+}
+
+.eventzoid-task-delete svg { width: 16px; height: 16px; }
+
+.eventzoid-dialog-heading .eventzoid-task-delete:is(:hover, :focus-visible) {
+  color: var(--text-error);
+}
+
 .eventzoid-dialog p {
   margin: 0.65em 0;
   overflow-wrap: anywhere;

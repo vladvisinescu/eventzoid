@@ -1555,11 +1555,17 @@ class EventEditor {
       update();
     }
     const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
-    const actions = event?.taskUnscheduled ? form.createDiv("eventzoid-dialog-actions") : form;
-    const save = actions.createEl("button", { text: creator ? "Create task event" : "Save", cls: "eventzoid-cta", attr: { type: "submit" } });
+    const save = form.createEl("button", { text: creator ? "Create task event" : "Save", cls: "eventzoid-cta", attr: { type: "submit" } });
     if (event?.taskUnscheduled) {
-      actions.createEl("button", { text: "Delete task", cls: "mod-warning", attr: { type: "button" } })
-        .addEventListener("click", () => this.chooseScope(event, "delete"));
+      const heading = dialog.querySelector(".eventzoid-dialog-heading");
+      const remove = heading.createEl("button", {
+        cls: "clickable-icon eventzoid-task-delete", attr: { type: "button", "aria-label": "Delete task", title: "Delete task" },
+      });
+      heading.querySelector("h3").after(remove);
+      setIcon(remove, "trash-2");
+      remove.addEventListener("click", () => {
+        if (!save.disabled) this.chooseScope(event, "delete");
+      });
     }
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
