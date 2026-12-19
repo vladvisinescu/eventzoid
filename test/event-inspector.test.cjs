@@ -16,10 +16,14 @@ class Element {
     this.listeners = new Map();
     this.isConnected = true;
     this.style = { setProperty() {} };
+    this.dataset = {};
+    this.classList = { contains: cls => this.className?.split(" ").includes(cls) };
+    this.value = "";
   }
   createEl(tag, options) {
     const element = new Element(options);
     element.tag = tag;
+    element.parentElement = this;
     this.children.push(element);
     return element;
   }
@@ -30,6 +34,14 @@ class Element {
   append(element) { this.children.push(element); }
   setText(text) { this.textContent = text; }
   focus() { this.focused = true; }
+  scrollIntoView() {}
+  compareDocumentPosition() { return 2; } // Task rows precede the bottom composer.
+  get lastElementChild() { return this.children.at(-1); }
+  setAttribute(name, value) { (this.attributes ??= {})[name] = value; }
+  toggleAttribute(name, enabled) {
+    if (enabled) this.setAttribute(name, "");
+    else if (this.attributes) delete this.attributes[name];
+  }
   toggleClass() {}
   addEventListener(event, listener) { this.listeners.set(event, listener); }
   click() { return this.listeners.get("click")?.({ currentTarget: this, stopPropagation() {} }); }
@@ -72,9 +84,14 @@ function fixture(openBrowser = async () => {}) {
   const code = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
   const dependencies = (name) => name === "obsidian" ?
     { ItemView, MarkdownView, Plugin: BasePlugin, TFile, addIcon() {}, setIcon() {} } : require(name);
-  const taskList = { exports: {} };
-  new Function("require", "module", "calendar", fs.readFileSync(path.join(__dirname, "../src/task-list.js"), "utf8"))(
-    dependencies, taskList, calendar);
+  const taskOptions = { exports: {} }, taskComposer = { exports: {} }, taskList = { exports: {} };
+  new Function("require", "module", "calendar", fs.readFileSync(path.join(__dirname, "../src/task-options.js"), "utf8"))(
+    dependencies, taskOptions, calendar);
+  new Function("require", "module", "calendar", "taskOptions", "taskCalendars", "Node",
+    fs.readFileSync(path.join(__dirname, "../src/task-composer.js"), "utf8"))(
+    dependencies, taskComposer, calendar, taskOptions.exports, require("../src/task-calendars"), { DOCUMENT_POSITION_FOLLOWING: 4 });
+  new Function("require", "module", "calendar", "taskComposer", fs.readFileSync(path.join(__dirname, "../src/task-list.js"), "utf8"))(
+    dependencies, taskList, calendar, taskComposer.exports);
   const projects = { exports: {} };
   new Function("require", "module", "taskList", "calendar", fs.readFileSync(path.join(__dirname, "../src/projects.js"), "utf8"))(
     name => name === "electron" ? { shell: { openExternal: openBrowser } } : dependencies(name), projects, taskList.exports, calendar);
@@ -682,6 +699,53 @@ test("project tasks span dates, omit hidden calendars and stay intact on project
   await projects.remove(projects.find("music"));
   assert.equal(entries.size, 3);
   assert.equal(plugin.unscheduledTaskEvent(entries.get("Listen")).title, "Listen");
+});
+
+test("project composer keeps its scope on repeat saves, pinning and project switches", async () => {
+  const plugin = await projectsFixture({ projects: [
+    { id: "music", title: "Music" }, { id: "code", title: "Code" },
+    { id: "later", title: "Later", state: "Parked" }, { id: "old", title: "Old", state: "Finished" },
+  ] });
+  const view = plugin.views.get("eventzoid-projects")({});
+  view.toolbar = new Element();
+  view.scroller = new Element();
+  const calendar = { id: "studio", name: "Studio" };
+  plugin.taskStore.calendars = [calendar];
+  plugin.taskStore.import = async (id, [task]) => {
+    assert.equal(id, calendar.id);
+    plugin.taskStore.entries.set(task.id, { editableRecord: task, calendar, status: " " });
+  };
+  plugin.eventCard = surface => surface.createDiv();
+  plugin.refreshTaskCalendars = () => view.refresh();
+  view.show("music");
+  assert.equal(view.rows.element.hidden, true);
+  const composer = view.rows.bottomComposer;
+  find(view.toolbar, el => el.attributes?.["aria-label"] === "New task").click();
+  assert.ok(composer.input.focused);
+  assert.equal(composer.options.tools.project.title, "Project · Music");
+  assert.equal(composer.options.tools.project.disabled, true);
+  composer.input.value = "Record";
+  const music = plugin.projects.find("music");
+  await plugin.projects.save(music, { ...music, pinned: true });
+  view.refresh();
+  assert.equal(view.rows.bottomComposer.input.value, "Record");
+  await composer.save("studio");
+  assert.equal(view.rows.element.hidden, false);
+  assert.equal(composer.input.value, "");
+  assert.equal(composer.hasDraft, false);
+  composer.input.value = "Mix";
+  await composer.save("studio");
+  assert.deepEqual(plugin.projects.tasks("music").map(task => task.title), ["Record", "Mix"]);
+  view.show("code");
+  const next = view.rows.bottomComposer;
+  assert.equal(next.options.tools.project.title, "Project · Code");
+  next.input.value = "Ship";
+  await next.save("studio");
+  assert.deepEqual(plugin.projects.tasks("code").map(task => task.title), ["Ship"]);
+  for (const id of ["old", "later"]) {
+    view.show(id);
+    assert.equal(view.rows.bottomComposer, undefined);
+  }
 });
 
 test("project pies follow assigned checkboxes, visibility and reopening without rebuilding titles", async () => {

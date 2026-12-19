@@ -51,9 +51,10 @@ class TaskOptions {
 
   refresh() {
     const { anchor, saving, calendarId } = this.composer;
-    const project = this.plugin.projects.active.find(p => p.id === this.projectId);
+    const scope = this.composer.list.projectId;
+    const project = this.plugin.projects.active.find(p => p.id === (scope ?? this.projectId));
     if (!project) this.projectId = undefined;
-    this.tools.project.disabled = Boolean(saving);
+    this.tools.project.disabled = Boolean(saving || scope);
     this.tools.project.lastElementChild.setText(project?.title ?? "Project");
     this.tools.project.title = project ? "Project · " + project.title : "Project";
     if (this.active === "project" && this.projectSnapshot !== this.plugin.savedProjects) this.open("project", false);

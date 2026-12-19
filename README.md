@@ -119,6 +119,7 @@ Open **EventZoid: Open Projects** from the command palette or use the folder ico
 
 - **New project** needs just a title. The description and **Tracker link** are optional. Paste a web link to an epic, board or learning plan. The link opens in your browser. EventZoid never syncs with the tracker.
 - Search projects by title or description. Pinned projects come first. Select a title to see the full description and assigned tasks.
+- In an active project, click **New task** or type below the task list. Press **Enter** to save. The composer stays assigned to the open project for the next task. Tasks are unscheduled unless you pick a date.
 - Change **Status** to **Parked** to remove a project from active lists and clear its pin. Set **Resurface on** to bring it back on a future date, or leave it blank until you reactivate it. **Finished** projects stay in the searchable archive. Existing assignments and dates stay intact in either state.
 - **Pin to Day** keeps up to three projects above Tasks on every day. Click a title to see the full description and assigned tasks from visible calendars. Click the arrow or domain to open the tracker.
 - The pie after each project title in Projects and Day shows the share of assigned tasks checked off across all dates. Hover for the percentage and count. Each assigned checkbox counts once, including subtasks and recurring tasks. Cancelled tasks and hidden calendars are excluded.

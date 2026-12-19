@@ -252,7 +252,7 @@ class TaskComposer {
     const description = this.description.value.trim();
     const position = this.placement?.position;
     const placement = this.anchor && { anchorId: this.anchor.event.shadowId, position };
-    const projectId = this.options.projectId;
+    const projectId = this.list.projectId ?? this.options.projectId;
     const key = JSON.stringify([calendarId, projectId, date, placement, title, description, repeat, this.options.startTime, this.options.endTime]);
     if (this.attempt?.key !== key) this.attempt = { key, id: randomUUID() };
     const { id } = this.attempt;

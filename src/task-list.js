@@ -8,7 +8,7 @@ const taskDrags = new WeakMap();
 
 class TaskList {
   constructor(owner, element, refresh, composerParent, { deferComposer = false, upcoming = false, completed = null,
-    inspector = false, flat = false, parentOnly = false } = {}) {
+    inspector = false, flat = false, parentOnly = false, projectId } = {}) {
     this.owner = owner;
     this.plugin = owner.plugin;
     this.element = element;
@@ -17,6 +17,7 @@ class TaskList {
     this.collapsedTasks = new Set();
     this.rows = [];
     this.composerParent = composerParent;
+    this.projectId = projectId;
     this.composers = new Set();
     this.upcoming = upcoming;
     this.completed = completed;

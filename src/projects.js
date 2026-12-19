@@ -248,17 +248,25 @@ class ProjectsView extends ItemView {
     this.renderedDay = dateKey(new Date());
     this.toolbar.empty();
     this.scroller.empty();
-    this.rows = null;
     const current = projects.find(this.selected);
     if (current) {
+      const active = stateOf(current, this.renderedDay) === "Active";
       action(this.toolbar, "Projects", () => this.show(), "chevron-left", "eventzoid-project-back");
+      if (active) action(this.toolbar, "New task", () => this.rows.startDraft(), "plus", "eventzoid-cta is-compact");
       this.projectHeader(current, true);
       this.taskHeading = this.scroller.createEl("h4");
-      this.rows = new taskList.TaskList(this, this.scroller.createDiv("eventzoid-day-task-list"),
-        () => this.renderTasks(), this.scroller, { flat: true, deferComposer: true });
+      // Keep drafts across header changes (e.g. pinning), but never move them between projects.
+      if (this.rows?.projectId === current.id && Boolean(this.rows.bottomComposer) === active) {
+        this.scroller.append(this.rows.composerParent);
+      } else {
+        const section = this.scroller.createDiv("eventzoid-inbox-active");
+        this.rows = new taskList.TaskList(this, section.createDiv("eventzoid-day-task-list"),
+          () => this.renderTasks(), section, { flat: true, deferComposer: !active, projectId: current.id });
+      }
       this.renderTasks();
       return;
     }
+    this.rows = null;
     this.selected = null;
     const heading = this.toolbar.createEl("h3", { text: "Projects" });
     heading.createSpan({ text: String(projects.records.length) });
