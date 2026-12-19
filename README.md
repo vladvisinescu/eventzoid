@@ -96,6 +96,7 @@ Use a task’s tree button in Day to add a subtask, move it under another task i
 
 ### Quick add and task views
 
+- In a task title, **Tab** nests the draft under the task above it. **Shift+Tab** moves it up one level. When the draft cannot move in that direction, the shortcut moves keyboard focus as usual.
 - **New task** focuses the inline task composer. Task scheduling supports a time range, daily or weekly repeats and an optional end date. **New habit** opens a separate dialog for the selected day with a name, description, label, weekdays and time slots. The task draft stays in place. Missed habits stay unchecked on that day. Unfinished recurring tasks can appear in Overdue.
 - Inbox also includes Markdown checkboxes from regular notes. Click a title to jump to the source line. Checking or reopening a row changes only the checkbox marker. EventZoid skips managed calendar notes during discovery and adds no metadata to regular notes.
 - Press **Shift+Enter** after the title to add a description. Press it again for another line. **Enter** saves the task. In **Event details**, choose **Add description** or the pencil beside existing text. Enter adds a line. Click **Save** or press **Cmd+Enter** (**Ctrl+Enter** on Windows and Linux). Escape cancels. For repeating tasks, the editor indicates whether you are editing the series or a separately edited occurrence. The calendar note keeps each line as a Markdown bullet under the checkbox.

@@ -177,11 +177,11 @@ class TaskComposer {
     this.right.hidden = Boolean(this.options.repeat);
     this.right.disabled = Boolean(this.saving || !this.indentTarget);
     const target = this.indentTarget?.event.title;
-    this.right.title = target ? "Indent under " + target + " (Option+Right)" : "Indent task (Option+Right)";
-    this.left.title = "Outdent task (Option+Left)";
+    this.right.title = target ? "Indent under " + target + " (Tab)" : "Indent task (Tab)";
+    this.left.title = "Outdent task (Shift+Tab)";
     const parent = this.parentId && this.plugin.taskStore.entries.get(this.parentId)?.editableRecord.title;
     this.input.setAttribute("aria-description", (parent ? "Subtask of " + parent + ". " : "")
-      + "Shift+Enter adds a description. Use Option and Left or Right to change indentation. Use Up or Down to move the draft.");
+      + "Shift+Enter adds a description. Tab indents. Shift+Tab outdents. Use Up or Down to move the draft.");
   }
 
   move(anchor, position) {
@@ -197,16 +197,27 @@ class TaskComposer {
 
   indent() {
     const target = this.indentTarget;
-    if (!this.saving && target) this.move(target, "inside");
+    if (this.saving || !target) return false;
+    this.move(target, "inside");
+    return true;
   }
 
   outdent() {
-    if (this.saving || !this.parentId) return;
+    if (this.saving || !this.parentId) return false;
     this.move(this.list.rows.find(({ event }) => event.shadowId === this.parentId), "after");
+    return true;
   }
 
   onKeyDown(event) {
     if (this.saving || event.isComposing || event.ctrlKey || event.metaKey) return;
+    if (event.key === "Tab" && !event.altKey) {
+      const moved = event.shiftKey ? this.outdent() : this.indent();
+      if (moved) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
     if (event.shiftKey) {
       if (event.key === "Enter") {
         event.preventDefault();
@@ -219,10 +230,6 @@ class TaskComposer {
       event.preventDefault();
       event.stopPropagation();
       this.list.dismissComposer(this);
-    } else if (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
-      event.preventDefault();
-      if (event.key === "ArrowLeft") this.outdent();
-      else this.indent();
     } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault();
       const gap = this.rowGap + (event.key === "ArrowUp" ? -1 : 1);
