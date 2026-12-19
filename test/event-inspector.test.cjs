@@ -748,6 +748,36 @@ test("project composer keeps its scope on repeat saves, pinning and project swit
   }
 });
 
+test("projects nest assigned tasks across dates and keep children of outside parents visible", async () => {
+  const plugin = await projectsFixture({ projects: [{ id: "music", title: "Music" }] });
+  const view = plugin.views.get("eventzoid-projects")({});
+  view.toolbar = new Element();
+  view.scroller = new Element();
+  const calendar = { id: "studio", name: "Studio" };
+  const add = (id, parentId, projectId = "music", day = null) => {
+    const task = { id, title: id, projectId, start: day, end: day, allDay: !!day };
+    plugin.taskStore.entries.set(id, { parentId, editableRecord: task, record: day ? task : null, calendar, status: " " });
+  };
+  add("Album", null, "music", "2026-12-10");
+  add("Mix", "Album");
+  add("Listen", "Mix", "music", "2026-12-17");
+  add("Website", "Album", "code");
+  add("Upload", "Website");
+  plugin.eventCard = surface => surface.createDiv();
+  view.show("music");
+  const rows = view.rows;
+  assert.deepEqual(rows.rows.map(node => node.event.title), ["Album", "Mix", "Listen", "Upload"]);
+  const [album, mix, listen, upload] = rows.rows;
+  assert.equal(mix.element.parentElement, album.branch);
+  assert.equal(listen.element.parentElement, mix.branch);
+  assert.equal(upload.element.parentElement, rows.element);
+  assert.equal(find(mix.row, el => el.className === "eventzoid-day-task-meta").textContent, "Inbox");
+  rows.collapsedTasks.add(album.event.noteKey);
+  view.refresh();
+  assert.deepEqual(rows.rows.map(node => node.event.title), ["Album", "Upload"]);
+  assert.equal(view.taskHeading.textContent, "Tasks · 4");
+});
+
 test("project pies follow assigned checkboxes, visibility and reopening without rebuilding titles", async () => {
   const plugin = await projectsFixture({ projects: [{ id: "p", title: "Music", pinned: true }] });
   const task = (status, props = {}) => ({ editableRecord: { projectId: "p" }, calendar: { id: "a" }, status, ...props });

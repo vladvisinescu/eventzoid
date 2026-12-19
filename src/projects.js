@@ -261,7 +261,7 @@ class ProjectsView extends ItemView {
       } else {
         const section = this.scroller.createDiv("eventzoid-inbox-active");
         this.rows = new taskList.TaskList(this, section.createDiv("eventzoid-day-task-list"),
-          () => this.renderTasks(), section, { flat: true, deferComposer: !active, projectId: current.id });
+          () => this.renderTasks(), section, { deferComposer: !active, projectId: current.id });
       }
       this.renderTasks();
       return;

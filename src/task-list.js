@@ -23,6 +23,8 @@ class TaskList {
     this.completed = completed;
     this.inspector = inspector;
     this.flat = flat;
+    // Project rows use the compact tag-list controls but keep the task hierarchy.
+    this.compact = flat || Boolean(projectId);
     this.parentOnly = parentOnly;
     if (!deferComposer) this.addBottomComposer();
   }
@@ -153,9 +155,9 @@ class TaskList {
       card.createSpan({ cls: "eventzoid-day-task-meta", text: "↗ " + event.calendar });
       return row;
     }
-    if (!isReschedulePreview && !this.inspector && !this.flat) this.enableDrag(row, card, event);
+    if (!isReschedulePreview && !this.inspector && !this.compact) this.enableDrag(row, card, event);
     const details = [];
-    if (this.flat) {
+    if (this.compact) {
       details.push(event.taskUnscheduled ? "Inbox" : compactDate.format(civilDate(event.relatedDay)));
       if (!event.taskUnscheduled && !event.allDay) details.push(clock(event.startMs));
     } else {
@@ -176,7 +178,7 @@ class TaskList {
         ["Add sub-task", "list-plus", "Add sub-task to " + title, (button) => this.openSubtaskComposer(node, day, button)],
         ["Edit task", "pencil", "Edit task " + title, () => this.plugin.eventEditorFor(this.owner).chooseScope(event, "edit")],
       ]) {
-        if ((this.flat || event.series) && icon === "list-plus") continue;
+        if ((this.compact || event.series) && icon === "list-plus") continue;
         const button = actions.createEl("button", {
           cls: "eventzoid-task-text-action",
           attr: { type: "button", title: label, "aria-label": accessibleLabel },
