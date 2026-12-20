@@ -280,12 +280,12 @@ test("Day shows off-date and unscheduled descendants, while Inbox shows only uns
   assert.equal(shownLater.parentTaskId, parent.id);
   assert.equal(shownUndated.taskUnscheduled, true);
   assert.equal(shownUndated.parentTaskId, later.id);
-  assert.deepEqual(plugin.inboxTasks().map(({ shadowId }) => shadowId), [undated.id, unrelated.id]);
+  assert.deepEqual(plugin.inboxTasks().tasks.map(({ shadowId }) => shadowId), [undated.id, unrelated.id]);
   category.isPrivate = true;
-  assert.deepEqual(plugin.inboxTasks(), []);
+  assert.deepEqual(plugin.inboxTasks(), { tasks: [], completedCount: 0 });
 });
 
-test("Upcoming keeps completed tasks and subtasks in their date groups", () => {
+test("Upcoming excludes completed trees from dates and overdue while retaining partially done families", () => {
   const { plugin } = fixture();
   const personal = { id: "personal", name: "Personal" };
   const hidden = { id: "hidden", name: "Hidden", isPrivate: true };
@@ -297,10 +297,10 @@ test("Upcoming keeps completed tasks and subtasks in their date groups", () => {
     ["private", date, hidden, " "],
   ].map(([id, day, category, status]) => {
     const record = { id, title: id, allDay: true, start: day, end: day };
-    return [id, { record, editableRecord: record, calendar: category, status }];
+    return [id, { record, editableRecord: record, calendar: category, status, treeDone: status === "x" }];
   });
   entries.push(["draft", {
-    record: null, editableRecord: { id: "draft", title: "Draft" }, calendar: personal, status: " ", parentId: "past",
+    record: null, editableRecord: { id: "draft", title: "Draft" }, calendar: personal, status: "x", treeDone: false, parentId: "past",
   }]);
   plugin.taskStore = { entries: new Map(entries) };
   plugin.taskVisibility = {};
@@ -310,16 +310,16 @@ test("Upcoming keeps completed tasks and subtasks in their date groups", () => {
     [...groups].map(([key, tasks]) => [key, tasks.map(({ shadowId }) => shadowId)]),
   ];
   const initial = plugin.upcomingTasks(today, 3);
-  assert.deepEqual(summarize(initial), [["done", "past", "draft"], [
+  assert.deepEqual(summarize(initial), [["past", "draft"], [
     [date, ["today"]], ["2026-12-11", ["tomorrow"]], ["2026-12-12", []],
   ]]);
-  assert.equal(initial.overdue[0].taskDone, true);
+  assert.equal(initial.overdue[1].taskDone, true);
 
-  for (const id of ["past", "today", "draft"]) plugin.taskStore.entries.get(id).status = "x";
+  for (const id of ["past", "today", "draft"]) Object.assign(plugin.taskStore.entries.get(id), { status: "x", treeDone: true });
   const completed = plugin.upcomingTasks(today, 3);
-  assert.deepEqual(summarize(completed), summarize(initial));
-  assert.ok(completed.overdue.every(({ taskDone }) => taskDone));
-  assert.equal(completed.groups.get(date)[0].taskDone, true);
+  assert.deepEqual(summarize(completed), [[], [
+    [date, []], ["2026-12-11", ["tomorrow"]], ["2026-12-12", []],
+  ]]);
 });
 
 test("Upcoming date drops take priority over nesting and preserve timed tasks and repeat scope", async () => {
@@ -549,8 +549,8 @@ test("task details show nested subtasks after notes and a muted New note button"
   assert.equal(inspector.subtasks.rows.length, 2);
 });
 
-test("Inbox places only complete trees in its completed region and retains all dated members without a limit", () => {
-  const { plugin } = fixture();
+test("Inbox resolves completed tasks only while expanded and releases rows on collapse", async () => {
+  const plugin = await projectsFixture();
   plugin.taskVisibility = {};
   const category = { id: "work", name: "Work" };
   const entries = new Map();
@@ -559,15 +559,37 @@ test("Inbox places only complete trees in its completed region and retains all d
     entries.set(record.id, { record, editableRecord: record, calendar: category, status: "x", treeDone: true });
   }
   entries.set("open", { record: null, editableRecord: { id: "open", title: "Open" }, status: " ", calendar: category, treeDone: false });
-  plugin.taskStore = { entries };
-  const tasks = plugin.inboxTasks();
-  assert.equal(tasks.filter((event) => event.taskTreeDone).length, 110);
-  assert.equal(tasks.at(-1).shadowId, "open");
+  plugin.taskStore = { entries, calendars: [category] };
+  plugin.eventCard = surface => surface.createDiv();
+  let resolved = 0;
+  const related = plugin.relatedTaskEvent.bind(plugin);
+  plugin.relatedTaskEvent = (...args) => { resolved++; return related(...args); };
+  const view = plugin.views.get("eventzoid-inbox")({});
+  await view.onOpen();
+  const { element, list } = view.completed;
+  assert.equal(element.open, false);
+  assert.equal(element.children[0].textContent, "Completed · 110");
+  assert.equal(resolved, 0);
+  assert.deepEqual(view.taskRows.rows.map(row => row.event.shadowId), ["open"]);
+  view.taskRows.bottomComposer.input.value = "Keep this draft";
+  element.open = true;
+  element.listeners.get("toggle")();
+  assert.equal(resolved, 110);
+  assert.equal(list.children.length, 110);
+  element.open = false;
+  element.listeners.get("toggle")();
+  view.render();
+  assert.equal(resolved, 110);
+  assert.equal(list.children.length, 0);
+  assert.equal(view.taskRows.rows.length, 1);
+  assert.equal(view.taskRows.bottomComposer.input.value, "Keep this draft");
   category.isPrivate = true;
-  assert.deepEqual(plugin.inboxTasks(), []);
+  view.render();
+  assert.equal(element.hidden, true);
+  assert.deepEqual(plugin.inboxTasks(), { tasks: [], completedCount: 0 });
 });
 
-test("tags filter visible checkboxes once, including completed tasks and individual recurring edits", () => {
+test("Tags excludes completed trees and checked notes but keeps checked children in active trees", () => {
   const { plugin, day, TaskList } = fixture();
   const visible = { id: "a", name: "Studio" };
   const entry = (id, title, extras = {}) => {
@@ -584,10 +606,16 @@ test("tags filter visible checkboxes once, including completed tasks and individ
       exceptions: { [date]: { ...base, title: "Practice #lesson" } } }),
     entry("secret", "Secret #private #music"),
     entry("hidden", "Hidden #hidden #music"),
+    entry("done", "Done #archive #music", base),
   ]) };
   const entries = plugin.taskStore.entries;
   entries.get("secret").calendar = { id: "b", isPrivate: true };
   entries.get("hidden").calendar = { id: "hidden" };
+  entries.get("done").treeDone = true;
+  plugin.noteTasks = { events: () => [{ shadowId: "note", tags: ["past", "music"], taskTreeDone: true }] };
+  assert.equal(plugin.inboxTasks().completedCount, 2);
+  assert.equal(plugin.inboxTasks(true).tasks.filter(event => event.taskTreeDone).length, 2);
+  assert.deepEqual(plugin.taskTagNames({ includeCompleted: true }), ["archive", "lesson", "mix", "music", "past", "studio"]);
   entries.get("draft").status = "x";
   entries.get("draft").parentId = "parent";
   entries.get("sibling").parentId = "parent";
@@ -605,6 +633,12 @@ test("tags filter visible checkboxes once, including completed tasks and individ
   assert.ok(rows.rows.every(node => !node.parent && !node.children.length));
   assert.equal(find(list, node => node.attributes?.["data-task-branch"]), undefined);
   assert.equal(find(list, node => node.attributes?.title === "Add sub-task"), undefined);
+  entries.get("series").history = [{ day: date }];
+  assert.deepEqual(plugin.taggedTasks("lesson"), []);
+  assert.deepEqual(plugin.taskTagNames(), ["mix", "music", "studio"]);
+  const { groups } = plugin.upcomingTasks(calendar.civilDate(date), 2);
+  assert.deepEqual(groups.get(date).map(task => task.shadowId), ["parent", "draft", "sibling"]);
+  assert.deepEqual(groups.get("2026-12-11").map(task => task.shadowId), ["series"]);
 });
 
 test("Day shows a clickable parent and opens a single description editor on demand", async () => {
@@ -867,6 +901,41 @@ test("projects nest assigned tasks across dates and keep children of outside par
   view.refresh();
   assert.deepEqual(rows.rows.map(node => node.event.title), ["Album", "Upload"]);
   assert.equal(view.taskHeading.textContent, "Tasks · 4");
+});
+
+test("projects move complete trees below the composer and keep the disclosure and draft across refreshes", async () => {
+  const plugin = await projectsFixture({ projects: [{ id: "music", title: "Music" }] });
+  const view = plugin.views.get("eventzoid-projects")({});
+  view.toolbar = new Element();
+  view.scroller = new Element();
+  const calendar = { id: "studio", name: "Studio" };
+  for (const id of ["Mix", "Listen", "Upload"]) {
+    plugin.taskStore.entries.set(id, { calendar, editableRecord: { id, title: id, projectId: "music" },
+      parentId: id === "Listen" ? "Mix" : null, status: id === "Upload" ? " " : "x", treeDone: id !== "Upload" });
+  }
+  plugin.eventCard = surface => surface.createDiv();
+  view.show("music");
+  const { rows, completed: { element: completedSection } } = view;
+  assert.equal(view.scroller.children.at(-2), rows.composerParent);
+  assert.equal(view.scroller.children.at(-1), completedSection);
+  assert.equal(completedSection.tag, "details");
+  assert.equal(completedSection.open, true);
+  assert.equal(view.taskHeading.textContent, "Tasks · 1");
+  assert.equal(completedSection.children[0].textContent, "Completed · 2");
+  assert.equal(rows.rows[1].element.parentElement, rows.completed);
+  assert.equal(rows.rows[2].parent, rows.rows[1]);
+  rows.bottomComposer.input.value = "Keep this";
+  completedSection.open = false;
+  view.render();
+  assert.equal(view.completed.element.open, false);
+  assert.equal(view.rows.bottomComposer.input.value, "Keep this");
+  plugin.taskStore.entries.get("Listen").status = " ";
+  for (const entry of plugin.taskStore.entries.values()) entry.treeDone = false;
+  view.refresh();
+  assert.equal(completedSection.hidden, true);
+  assert.equal(rows.rows[0].element.parentElement, rows.element);
+  assert.equal(rows.rows[1].parent, rows.rows[0]);
+  assert.equal(view.taskHeading.textContent, "Tasks · 3");
 });
 
 test("the project row action opens one subtask draft in the parent's calendar and active project", async () => {

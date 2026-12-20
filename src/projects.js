@@ -283,15 +283,18 @@ class ProjectsView extends ItemView {
       // Keep drafts across header changes (e.g. pinning), but never move them between projects.
       if (this.rows?.projectId === current.id && Boolean(this.rows.bottomComposer) === active) {
         this.scroller.append(this.rows.composerParent);
+        this.scroller.append(this.completed.element);
       } else {
         const section = this.scroller.createDiv("eventzoid-inbox-active");
+        this.completed = taskList.completedSection(this.scroller, true);
         this.rows = new taskList.TaskList(this, section.createDiv("eventzoid-day-task-list"),
-          () => this.renderTasks(), section, { deferComposer: !active, projectId: current.id });
+          () => this.renderTasks(), section, { deferComposer: !active, projectId: current.id, completed: this.completed.list });
       }
       this.renderTasks();
       return;
     }
     this.rows = null;
+    this.completed = null;
     this.selected = null;
     const heading = this.toolbar.createEl("h3", { text: "Projects" });
     heading.createSpan({ text: String(projects.records.length) });
@@ -364,8 +367,11 @@ class ProjectsView extends ItemView {
   renderTasks() {
     if (!this.rows) return;
     const events = this.plugin.projects.tasks(this.selected);
-    this.taskHeading.setText(events.length ? "Tasks · " + events.length : "No tasks yet");
-    this.rows.element.hidden = !events.length;
+    const completed = events.filter(event => event.taskTreeDone).length;
+    const active = events.length - completed;
+    this.taskHeading.setText(events.length ? "Tasks · " + active : "No tasks yet");
+    this.rows.element.hidden = !active;
+    this.completed.setCount(completed);
     this.rows.render(events);
   }
 

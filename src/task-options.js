@@ -284,7 +284,7 @@ class TaskOptions {
       }
     });
     this.refreshMatches = () => {
-      names = this.plugin.taskTagNames();
+      names = this.plugin.taskTagNames({ includeCompleted: true });
       render();
     };
     this.refreshMatches();

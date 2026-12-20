@@ -6,6 +6,17 @@ const compactDate = new Intl.DateTimeFormat(undefined, { day: "numeric", month: 
 const taskDragType = "application/x-eventzoid-task";
 const taskDrags = new WeakMap();
 
+function completedSection(parent, open = false) {
+  const element = parent.createEl("details", { cls: "eventzoid-inbox-completed" });
+  element.open = open;
+  const title = element.createEl("summary");
+  const list = element.createDiv("eventzoid-day-task-list");
+  return { element, list, setCount(count) {
+    element.hidden = !count;
+    title.setText("Completed · " + count);
+  } };
+}
+
 class TaskList {
   constructor(owner, element, refresh, composerParent, { deferComposer = false, upcoming = false, completed = null,
     inspector = false, flat = false, parentOnly = false, projectId } = {}) {
@@ -332,4 +343,4 @@ class TaskList {
   }
 }
 
-module.exports = { TaskList };
+module.exports = { TaskList, completedSection };

@@ -2072,7 +2072,7 @@ button.eventzoid-description-action:is(:hover, :focus-visible) {
   padding-block-start: var(--eventzoid-inbox-inset);
 }
 
-.eventzoid-inbox-completed:not(:empty) {
+.eventzoid-inbox-completed {
   border-block-start: 1px solid var(--background-modifier-border);
   margin-block-start: 8px;
   padding-block-start: 8px;
@@ -4230,6 +4230,16 @@ a.eventzoid-project-link span:first-child {
   margin: 10px var(--eventzoid-inbox-inset) 8px;
   font-size: var(--font-ui-small);
 }
+
+.eventzoid-inbox-completed > summary {
+  margin: 0 var(--eventzoid-inbox-inset) 8px;
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.eventzoid-inbox-completed > summary:hover { color: var(--text-normal); }
 
 .eventzoid-project-empty {
   text-align: center;

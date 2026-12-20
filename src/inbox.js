@@ -52,10 +52,11 @@ class InboxView extends ItemView {
     this.newTaskButton.addEventListener("click", () => this.taskRows.startDraft());
     const active = this.inboxPanel.createDiv("eventzoid-inbox-active");
     const list = active.createDiv("eventzoid-day-task-list");
-    const completed = this.inboxPanel.createDiv({
-      cls: "eventzoid-day-task-list eventzoid-inbox-completed", attr: { role: "region", "aria-label": "Completed tasks" },
+    this.completed = taskList.completedSection(this.inboxPanel);
+    this.completed.element.addEventListener("toggle", () => {
+      if (this.tab === "inbox") this.render();
     });
-    this.taskRows = new TaskList(this, list, () => this.render(), active, { completed });
+    this.taskRows = new TaskList(this, list, () => this.render(), active, { completed: this.completed.list });
     this.upcomingPanel.addClass("eventzoid-upcoming");
     this.tagFilters = this.tagPanel.createDiv({ cls: "eventzoid-tag-filters", attr: { role: "group", "aria-label": "Filter by tag" } });
     this.tagRows = new TaskList(this, this.tagPanel.createDiv("eventzoid-day-task-list"), () => this.render(),
@@ -209,7 +210,11 @@ class InboxView extends ItemView {
   render() {
     if (this.tab === "tags") this.renderTags();
     else if (this.tab === "upcoming") this.renderUpcoming();
-    else this.taskRows?.render(this.plugin.inboxTasks());
+    else if (this.taskRows) {
+      const { tasks, completedCount } = this.plugin.inboxTasks(this.completed.element.open);
+      this.completed.setCount(completedCount);
+      this.taskRows.render(tasks);
+    }
   }
 
   async onClose() {

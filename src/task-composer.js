@@ -185,7 +185,7 @@ class TaskComposer {
   }
 
   move(anchor, position) {
-    if (anchor?.event.noteTask ||
+    if (anchor?.event.noteTask || anchor?.row?.closest?.("details:not([open])") ||
       (this.options.repeat && (anchor?.event.parentTaskId || position === "inside"))) return;
     this.placement = anchor ? { key: anchor.event.noteKey, position } : null;
     if (anchor && this.list.bottomComposer === this) this.list.addBottomComposer(this.calendarId, this.day);

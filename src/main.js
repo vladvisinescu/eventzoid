@@ -3150,26 +3150,28 @@ module.exports = class EventZoidPlugin extends Plugin {
       source: "shadow", taskUnscheduled: true, allDay: false, series: false });
   }
 
-  *taskTagSources() {
+  *taskTagSources(includeCompleted = false) {
     for (const entry of this.taskStore.entries.values()) {
-      if (!this.isTaskCalendarVisible(entry.calendar)) continue;
+      if ((!includeCompleted && entry.treeDone) || !this.isTaskCalendarVisible(entry.calendar)) continue;
       const { title } = entry.editableRecord;
       yield { entry, tags: taskCalendars.taskText(title).tags };
       // An individually edited occurrence can have its own title and tags.
       for (const [occurrence, fields] of Object.entries(entry.record?.exceptions ?? {})) {
         if (!fields?.title || fields.title === title) continue;
+        if (!includeCompleted && entry.history?.some(item => item.day === occurrence)) continue;
         const day = civilDate(fields.start?.slice(0, 10));
         if (day) yield { entry, tags: taskCalendars.taskText(fields.title).tags, occurrence, day };
       }
     }
   }
 
-  taskTagNames() {
+  taskTagNames({ includeCompleted = false } = {}) {
     const names = new Map();
-    for (const { tags } of this.taskTagSources()) {
+    for (const { tags } of this.taskTagSources(includeCompleted)) {
       for (const tag of tags) names.set(tag.toLowerCase(), tag);
     }
-    for (const { tags } of this.noteTasks?.events() ?? []) {
+    for (const { tags, taskTreeDone } of this.noteTasks?.events() ?? []) {
+      if (!includeCompleted && taskTreeDone) continue;
       for (const tag of tags) names.set(tag.toLowerCase(), tag);
     }
     return [...names.values()].sort((a, b) => a.localeCompare(b));
@@ -3190,36 +3192,51 @@ module.exports = class EventZoidPlugin extends Plugin {
         else if (entry.record) {
           // Look past skipped or renamed occurrences for a matching series member.
           const first = civilDate(entry.record.start.slice(0, 10));
-          const after = addDays(first, 7 * (1 + Object.keys(entry.record.exceptions ?? {}).length));
-          const event = visibleShadows([entry.record], first, after).find((item) => taskCalendars.taskText(item.title).tags.some(matches));
+          const checked = new Set(entry.history?.map(item => item.day));
+          const after = addDays(first, 7 * (1 + checked.size + Object.keys(entry.record.exceptions ?? {}).length));
+          const event = visibleShadows([entry.record], first, after).find((item) =>
+            !checked.has(item.occurrence) && taskCalendars.taskText(item.title).tags.some(matches));
           if (event) tasks.set(entry, { ...this.decorateLocalEvent(event), relatedDay: dateKey(new Date(event.startMs)) });
         }
       }
     }
     for (const event of this.noteTasks?.events() ?? []) {
-      if (event.tags.some(matches)) tasks.set(event.shadowId, event);
+      if (!event.taskTreeDone && event.tags.some(matches)) tasks.set(event.shadowId, event);
     }
     return [...tasks.values()];
   }
 
-  inboxTasks() {
+  inboxTasks(includeCompleted = false) {
     const tasks = [];
+    let completedCount = 0;
     for (const entry of this.taskStore.entries.values()) {
       if (!this.isTaskCalendarVisible(entry.calendar)) continue;
+      // Count from the index. Resolving dated occurrences and building rows waits for expansion.
+      if (entry.treeDone) {
+        completedCount++;
+        if (!includeCompleted) continue;
+      }
       if (!entry.record) tasks.push(this.unscheduledTaskEvent(entry));
       else if (entry.treeDone) {
         const event = this.relatedTaskEvent(entry, civilDate(entry.record.start.slice(0, 10)));
         if (event) tasks.push(event);
       }
     }
-    return tasks.concat(Array.from(this.noteTasks?.events() ?? []));
+    for (const event of this.noteTasks?.events() ?? []) {
+      if (event.taskTreeDone) {
+        completedCount++;
+        if (!includeCompleted) continue;
+      }
+      tasks.push(event);
+    }
+    return { tasks, completedCount };
   }
 
-  visibleTaskEntries() {
-    return [...this.taskStore.entries.values()].filter(({ calendar }) => this.isTaskCalendarVisible(calendar));
+  openTaskEntries() {
+    return [...this.taskStore.entries.values()].filter(({ calendar, treeDone }) => !treeDone && this.isTaskCalendarVisible(calendar));
   }
 
-  overdueTasks(today, entries = this.visibleTaskEntries()) {
+  overdueTasks(today, entries = this.openTaskEntries()) {
     const todayKey = dateKey(today);
     const from = startOfDay(today).getTime();
     return entries.map(({ record, pending, history }) => {
@@ -3243,12 +3260,13 @@ module.exports = class EventZoidPlugin extends Plugin {
     const from = startOfDay(today).getTime();
     const after = addDays(today, dayCount);
     const groups = new Map(Array.from({ length: dayCount }, (_, index) => [dateKey(addDays(today, index)), []]));
-    const entries = this.visibleTaskEntries();
+    const entries = this.openTaskEntries();
     const scheduled = entries.filter(({ record }) => record);
     const overdue = this.overdueTasks(today, scheduled);
     for (const event of visibleShadows(scheduled.map(({ record }) => record), today, after)
       .sort((a, b) => a.startMs - b.startMs || a.title.localeCompare(b.title))) {
       const task = this.datedTaskEvent(event);
+      if (task.series && task.taskDone) continue;
       groups.get(task.startMs < from ? todayKey : task.relatedDay)?.push(task);
     }
     const children = new Map();
