@@ -90,7 +90,9 @@ Write directly under **Journal**. Obsidian saves your edits to the dashboard Mar
 
 All-day Google and legacy shadow events appear above **Habits**. The **Tasks** section below Habits shows timed and all-day tasks on the selected date. Create, edit or check off tasks there, or open a task's details to reschedule it, delete it or jump to its Markdown checkbox. Only standalone tasks can repeat. Completing a recurring task logs the occurrence in its metadata and advances the same checkbox to the next open date. Past completions are visible in the sidebar. Ordinary tasks support cancellation and restoring from the sidebar. Managed tasks use automatic creation, completion and cancellation dates.
 
-Use a task’s tree button in Day to add a subtask, move it under another task in the same calendar, or make it top level. Subtasks use native indented checkboxes and appear under the parent in Day, even when scheduled for another day or left unscheduled. Use the chevron to collapse the branch.
+On today’s page, expand **Overdue** under **Tasks** to see unfinished tasks from earlier days, oldest first. The section starts collapsed and disappears when there’s nothing overdue.
+
+Use a task’s tree button in Day to add a subtask, move it under another task in the same calendar, or make it top level. Subtasks use native indented checkboxes and appear under the parent in Day, even when scheduled for another day or left unscheduled. Overdue subtasks already listed above today’s tasks appear only once. Use the chevron to collapse the branch.
 
 **Done today** at the bottom of Day starts collapsed and follows the selected date. It includes unscheduled tasks, tasks planned for other days and recurring check-ins on the day they were logged. Click a row to open the source. EventZoid remembers the completion date of Inbox checkboxes from ordinary notes without adding anything to the note. Moving, renaming or rewriting these lines can break that association. External checkmarks need an explicit completion date to appear.
 

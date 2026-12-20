@@ -4273,8 +4273,8 @@ a.eventzoid-project-link span:first-child {
   color: var(--text-muted);
 }
 .eventzoid-project-meta > a { color: var(--eventzoid-muted-ink); }
-.eventzoid-project-group > summary, .eventzoid-done > summary { cursor: pointer; }
-.eventzoid-project-group > summary:hover, .eventzoid-done > summary:hover { color: var(--text-normal); }
+:is(.eventzoid-project-group, .eventzoid-done, .eventzoid-day-overdue) > summary { cursor: pointer; }
+:is(.eventzoid-project-group, .eventzoid-done, .eventzoid-day-overdue) > summary:hover { color: var(--text-normal); }
 
 /* Time and completions */
 .eventzoid-load-row {
@@ -4327,9 +4327,10 @@ a.eventzoid-project-link span:first-child {
   text-overflow: ellipsis;
 }
 .eventzoid-clock-line[hidden], .eventzoid-load-row[hidden],
-.eventzoid-done[hidden], .eventzoid-home-body > section[hidden] { display: none; }
+:is(.eventzoid-done, .eventzoid-day-overdue)[hidden], .eventzoid-home-body > section[hidden] { display: none; }
+.eventzoid-day-overdue { margin-block: 12px; }
 .eventzoid-done { border-top: 1px solid var(--background-modifier-border); padding-top: 14px; }
-.eventzoid-done summary { font-size: var(--font-ui-small); font-weight: 600; color: var(--text-muted); margin-bottom: 6px; }
+:is(.eventzoid-done, .eventzoid-day-overdue) > summary { font-size: var(--font-ui-small); font-weight: 600; color: var(--text-muted); margin-bottom: 6px; }
 button.eventzoid-done-row, button.eventzoid-home-event, button.eventzoid-home-button {
   background: transparent;
   box-shadow: none;

@@ -161,6 +161,11 @@ class DayView extends MarkdownView {
     setIcon(newTask.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     newTask.createSpan({ text: "New task" });
     newTask.addEventListener("click", () => this.taskRows.startDraft());
+    this.overdue = tasks.createEl("details", { cls: "eventzoid-day-overdue" });
+    this.overdueTitle = this.overdue.createEl("summary");
+    const overdueList = this.overdue.createDiv("eventzoid-day-task-list");
+    this.overdueRows = new TaskList(this, overdueList, () => this.renderAllDayEvents(), this.overdue,
+      { deferComposer: true, upcoming: true });
     this.taskList = tasks.createDiv("eventzoid-day-task-list");
     this.taskRows = new TaskList(this, this.taskList, () => this.renderAllDayEvents(), tasks);
     this.done = this.sections.createEl("details", { cls: "eventzoid-done", attr: { "aria-label": "Completed tasks" } });
@@ -187,6 +192,7 @@ class DayView extends MarkdownView {
     this.zohoEvents = [];
     this.routinesId++;
     this.loadedDay = null;
+    this.overdueRows = null;
     this.taskRows = null;
     this.plugin.refreshDayHighlights();
     this.routineDialog?.close();
@@ -269,7 +275,14 @@ class DayView extends MarkdownView {
       const start = startOfDay(date).getTime();
       const end = startOfDay(addDays(date, 1)).getTime();
       const scheduled = visible.filter((event) => event.taskCalendarId && event.startMs < end && event.endMs > start);
-      this.taskRows.render(this.plugin.includeDaySubtasks(scheduled, date), key);
+      const overdue = key === dateKey(new Date()) ? this.plugin.overdueTasks(date).filter(event => !event.taskDone) : [];
+      this.overdue.hidden = !overdue.length;
+      this.overdueTitle.setText("Overdue · " + overdue.length);
+      this.overdueRows.render(overdue);
+      // Day also pulls in children scheduled for other dates. Keep each occurrence in one list.
+      const overdueKeys = new Set(overdue.map(event => event.noteKey));
+      const tasks = this.plugin.includeDaySubtasks(scheduled, date);
+      this.taskRows.render(tasks.filter(event => !overdueKeys.has(event.noteKey)), key);
     }
     const allDay = placeAllDay(visible.filter((event) => !event.taskCalendarId), [key]);
     this.allDaySection.hidden = !allDay.length && !this.allDayStatus.textContent;

@@ -158,6 +158,7 @@ test("Day lists timed and all-day tasks below Habits and manages them in place",
     focus() { this.focused = true; }
     showModal() { this.open = true; }
     close() { this.open = false; this.events.close(); }
+    setText(text) { this.textContent = text; }
     remove() { this.isConnected = false; }
     setAttribute(name, val) { (this.options.attr ??= {})[name] = val; }
     contains() { return false; }
@@ -173,9 +174,12 @@ test("Day lists timed and all-day tasks below Habits and manages them in place",
     createDiv(cls) { return this.createEl("div", { cls }); }
     createSpan(options) { return this.createEl("span", options); }
   }
-  const dayKey = "2026-12-10";
+  const dayKey = calendar.dateKey(new Date());
   const first = calendar.civilDate(dayKey);
   const after = calendar.addDays(first, 1);
+  const yesterday = calendar.dateKey(calendar.addDays(first, -1));
+  const late = { shadowId: "late", noteKey: "late", title: "Check tickets", relatedDay: yesterday,
+    parentTaskId: "all-day", calendar: "Personal", allDay: true, taskDone: false };
   const events = calendar.visibleShadows([
     { id: "timed", title: "Meet Alex", start: dayKey + "T10:00", end: dayKey + "T11:00" },
     { id: "all-day", title: "Pack bags", allDay: true, start: dayKey, end: dayKey },
@@ -185,11 +189,12 @@ test("Day lists timed and all-day tasks below Habits and manages them in place",
   const app = { vault: { on() {} } };
   const plugin = {
     visibleLocalEvents: () => events,
-    includeDaySubtasks: (events) => events,
+    overdueTasks: () => [late, { ...late, shadowId: "done", noteKey: "done", taskDone: true }],
+    includeDaySubtasks: (events) => late.taskDone ? events : [...events, late],
     visibleGoogleEvents: () => [],
     async setTaskChecked(id, checked) {
       actions.push(["complete", id, checked]);
-      events.find((event) => event.shadowId === id).taskDone = checked;
+      [...events, late].find((event) => event.shadowId === id).taskDone = checked;
     },
     eventEditorFor: () => ({
       editEvent: () => actions.push(["new"]),
@@ -207,6 +212,15 @@ test("Day lists timed and all-day tasks below Habits and manages them in place",
   assert.deepEqual(sections, ["Daily notes", "All-day events", "Habits", "Projects", "Tasks", "Completed tasks"]);
   assert.equal(view.sections.children[0].children.some(({ tag }) => tag === "h3"), false);
   assert.equal(view.allDaySection.hidden, true);
+  const tasks = view.sections.children.at(-2);
+  assert.equal(tasks.children[1], view.overdue);
+  assert.equal(tasks.children[2], view.taskList);
+  assert.equal(view.overdue.tag, "details");
+  assert.equal(view.overdue.hidden, false);
+  assert.equal(view.overdueTitle.textContent, "Overdue · 1");
+  assert.deepEqual(view.overdueRows.rows.map(row => row.event.shadowId), ["late"]);
+  assert.deepEqual(view.taskRows.rows.map(row => row.event.shadowId), ["all-day", "timed"]);
+  view.overdue.open = true;
   const firstNode = view.taskList.children[0];
   const [firstTask, branch] = firstNode.children;
   const [secondTask] = branch.children[0].children;
@@ -261,6 +275,18 @@ test("Day lists timed and all-day tasks below Habits and manages them in place",
   assert.equal(collapsed.children.length, 1);
   assert.equal(collapsed.children[0].children[0].children[1].options.text, "1");
   assert.equal(collapsed.children[0].children[1].children[0].options.text, "Pack bags");
+  assert.equal(view.overdue.open, true);
+  view.loadedDay = view.key = calendar.dateKey(after);
+  view.renderAllDayEvents();
+  assert.equal(view.overdue.hidden, true);
+  view.loadedDay = view.key = dayKey;
+  view.renderAllDayEvents();
+  const lateCheck = view.overdueRows.rows[0].row.children[0].children[0];
+  lateCheck.checked = true;
+  await lateCheck.events.change();
+  assert.equal(late.taskDone, true);
+  assert.equal(view.overdue.hidden, true);
+  assert.equal(view.overdueRows.rows.length, 0);
 });
 
 test("Day notifies Week after loading another date and clearing the date on close", async () => {

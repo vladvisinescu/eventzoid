@@ -3216,25 +3216,40 @@ module.exports = class EventZoidPlugin extends Plugin {
     return tasks.concat(Array.from(this.noteTasks?.events() ?? []));
   }
 
-  upcomingTasks(today, dayCount) {
+  visibleTaskEntries() {
+    return [...this.taskStore.entries.values()].filter(({ calendar }) => this.isTaskCalendarVisible(calendar));
+  }
+
+  overdueTasks(today, entries = this.visibleTaskEntries()) {
     const todayKey = dateKey(today);
     const from = startOfDay(today).getTime();
-    const after = addDays(today, dayCount);
-    const groups = new Map(Array.from({ length: dayCount }, (_, index) => [dateKey(addDays(today, index)), []]));
-    const entries = [...this.taskStore.entries.values()].filter(({ calendar }) => this.isTaskCalendarVisible(calendar));
-    const scheduled = entries.filter(({ record }) => record);
-    const display = (event) => ({ ...this.decorateLocalEvent(event), relatedDay: dateKey(new Date(event.startMs)) });
-    const overdue = scheduled.map(({ record, pending, history }) => {
+    return entries.map(({ record, pending, history }) => {
+      if (!record) return null;
       if (!history || !record.repeat || record.repeat.type === "none") return latestOverdueTask(record, today);
       if (!pending || pending.date >= todayKey) return null;
       const date = civilDate(pending.date);
       return visibleShadows([record], date, addDays(date, 1)).find(event =>
         event.occurrence === pending.day && event.endMs <= from);
     }).filter(Boolean)
-      .sort((a, b) => a.startMs - b.startMs || a.title.localeCompare(b.title)).map(display);
+      .sort((a, b) => a.startMs - b.startMs || a.title.localeCompare(b.title))
+      .map(event => this.datedTaskEvent(event));
+  }
+
+  datedTaskEvent(event) {
+    return { ...this.decorateLocalEvent(event), relatedDay: dateKey(new Date(event.startMs)) };
+  }
+
+  upcomingTasks(today, dayCount) {
+    const todayKey = dateKey(today);
+    const from = startOfDay(today).getTime();
+    const after = addDays(today, dayCount);
+    const groups = new Map(Array.from({ length: dayCount }, (_, index) => [dateKey(addDays(today, index)), []]));
+    const entries = this.visibleTaskEntries();
+    const scheduled = entries.filter(({ record }) => record);
+    const overdue = this.overdueTasks(today, scheduled);
     for (const event of visibleShadows(scheduled.map(({ record }) => record), today, after)
       .sort((a, b) => a.startMs - b.startMs || a.title.localeCompare(b.title))) {
-      const task = display(event);
+      const task = this.datedTaskEvent(event);
       groups.get(task.startMs < from ? todayKey : task.relatedDay)?.push(task);
     }
     const children = new Map();
