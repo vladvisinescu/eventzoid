@@ -32,6 +32,7 @@ class Element {
   empty() { this.children = []; this.textContent = ""; }
   contains() { return false; }
   append(element) { this.children.push(element); }
+  prepend(element) { this.children.unshift(element); element.parentElement = this; }
   setText(text) { this.textContent = text; }
   focus() { this.focused = true; }
   scrollIntoView() {}
@@ -776,6 +777,34 @@ test("projects nest assigned tasks across dates and keep children of outside par
   view.refresh();
   assert.deepEqual(rows.rows.map(node => node.event.title), ["Album", "Upload"]);
   assert.equal(view.taskHeading.textContent, "Tasks · 4");
+});
+
+test("the project row action opens one subtask draft in the parent's calendar and active project", async () => {
+  const plugin = await projectsFixture({ projects: [
+    { id: "music", title: "Music" }, { id: "old", title: "Old", state: "Finished" },
+  ] });
+  const view = plugin.views.get("eventzoid-projects")({});
+  view.toolbar = new Element();
+  view.scroller = new Element();
+  const calendar = { id: "studio", name: "Studio" };
+  plugin.taskStore.calendars = [{ id: "personal", name: "Personal" }, calendar];
+  for (const projectId of ["music", "old"]) {
+    const editableRecord = { id: projectId, title: "Mix", projectId };
+    plugin.taskStore.entries.set(projectId, { editableRecord, calendar, status: " " });
+  }
+  plugin.eventCard = surface => surface.createDiv();
+  const action = () => find(view.rows.element, el => el.attributes?.["aria-label"] === "Add sub-task to Mix");
+  view.show("music");
+  action().click();
+  action().click();
+  assert.equal(view.rows.composers.size, 2);
+  const draft = [...view.rows.composers].find(c => c !== view.rows.bottomComposer);
+  assert.ok(draft.input.focused);
+  assert.equal(draft.parentId, "music");
+  assert.equal(draft.options.calendarId, "studio");
+  assert.equal(draft.options.tools.project.title, "Project · Music");
+  view.show("old");
+  assert.equal(action(), undefined);
 });
 
 test("project pies follow assigned checkboxes, visibility and reopening without rebuilding titles", async () => {
