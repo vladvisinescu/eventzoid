@@ -17,7 +17,8 @@ class Element {
     this.isConnected = true;
     this.style = { setProperty() {} };
     this.dataset = {};
-    this.classList = { contains: cls => this.className?.split(" ").includes(cls) };
+    const classes = new Set(this.className?.split(" "));
+    this.classList = { contains: cls => classes.has(cls), add: cls => classes.add(cls), remove: cls => classes.delete(cls) };
     this.value = "";
   }
   createEl(tag, options) {
@@ -39,11 +40,13 @@ class Element {
   compareDocumentPosition() { return 2; } // Task rows precede the bottom composer.
   get lastElementChild() { return this.children.at(-1); }
   setAttribute(name, value) { (this.attributes ??= {})[name] = value; }
+  removeAttribute(name) { if (this.attributes) delete this.attributes[name]; }
   toggleAttribute(name, enabled) {
     if (enabled) this.setAttribute(name, "");
     else if (this.attributes) delete this.attributes[name];
   }
   toggleClass() {}
+  addClass(...names) { names.forEach(name => this.classList.add(name)); }
   addEventListener(event, listener) { this.listeners.set(event, listener); }
   click() { return this.listeners.get("click")?.({ currentTarget: this, stopPropagation() {} }); }
   remove() { this.isConnected = false; }
@@ -93,6 +96,9 @@ function fixture(openBrowser = async () => {}) {
     dependencies, taskComposer, calendar, taskOptions.exports, require("../src/task-calendars"), { DOCUMENT_POSITION_FOLLOWING: 4 });
   new Function("require", "module", "calendar", "taskComposer", fs.readFileSync(path.join(__dirname, "../src/task-list.js"), "utf8"))(
     dependencies, taskList, calendar, taskComposer.exports);
+  const inbox = { exports: {} };
+  new Function("require", "module", "taskList", "calendar", fs.readFileSync(path.join(__dirname, "../src/inbox.js"), "utf8"))(
+    dependencies, inbox, taskList.exports, calendar);
   const projects = { exports: {} };
   new Function("require", "module", "taskList", "calendar", fs.readFileSync(path.join(__dirname, "../src/projects.js"), "utf8"))(
     name => name === "electron" ? { shell: { openExternal: openBrowser } } : dependencies(name), projects, taskList.exports, calendar);
@@ -101,7 +107,7 @@ function fixture(openBrowser = async () => {}) {
   const WeekView = load(dependencies, pluginModule, calendar, taskList.exports,
     { DayView, TYPE_PROPERTY: "eventzoid-type" }, { GoogleCalendar: class {}, openBrowser }, {},
     { Weather: class {}, readWeatherLocation: () => null }, { RoutineStore: class {} }, { LlamaClient: class {} }, {},
-    { registerCodexSessions() {} }, require("../src/task-calendars"), {}, { readWorkspaces: () => [], registerWorkspaces() {} }, {}, require("../src/note-tasks"), projects.exports, { register() {} }, { register() {} }, { register() {} });
+    { registerCodexSessions() {} }, require("../src/task-calendars"), {}, { readWorkspaces: () => [], registerWorkspaces() {} }, inbox.exports, require("../src/note-tasks"), projects.exports, { register() {} }, { register() {} }, { register() {} });
   const Plugin = pluginModule.exports;
   const plugin = new Plugin();
   const actions = [];
@@ -314,6 +320,64 @@ test("Upcoming keeps completed tasks and subtasks in their date groups", () => {
   assert.deepEqual(summarize(completed), summarize(initial));
   assert.ok(completed.overdue.every(({ taskDone }) => taskDone));
   assert.equal(completed.groups.get(date)[0].taskDone, true);
+});
+
+test("Upcoming date drops take priority over nesting and preserve timed tasks and repeat scope", async () => {
+  const plugin = await projectsFixture();
+  const view = plugin.views.get("eventzoid-inbox")({});
+  view.upcomingPanel = new Element();
+  const past = view.createUpcomingGroup();
+  const today = view.createUpcomingGroup(date);
+  const tomorrow = view.createUpcomingGroup("2026-12-11");
+  const category = { id: "work", name: "Work" };
+  const late = { id: "late", title: "Call", start: "2026-12-09T14:15", end: "2026-12-09T15:00" };
+  const daily = { id: "daily", title: "Read", start: date, end: date, allDay: true, repeat: { type: "daily" } };
+  const other = { id: "other", title: "Plan", start: date, end: date, allDay: true };
+  for (const record of [late, daily, other]) {
+    plugin.taskStore.entries.set(record.id, { record, editableRecord: record, calendar: category, status: " " });
+  }
+  plugin.taskStore.entries.set("draft", { editableRecord: { id: "draft", title: "Agenda", projectId: "work" },
+    calendar: category, parentId: "other", status: " " });
+  plugin.taskStore.parentOptions = () => [...plugin.taskStore.entries.values()];
+  plugin.eventCard = surface => surface.createDiv("card");
+  let saved, dialog, moved;
+  plugin.updateLocalEvent = (event, _, update) => { saved = update(plugin.taskStore.entries.get(event.shadowId).editableRecord); };
+  plugin.openRescheduleDialog = (...args) => { dialog = args; };
+  plugin.moveTask = (...args) => { moved = args; };
+  const { overdue, groups } = plugin.upcomingTasks(calendar.civilDate(date), 2);
+  past.taskRows.render(overdue);
+  today.taskRows.render(groups.get(date), date);
+  const start = node => {
+    const pointer = { dataTransfer: { types: [], setData(type) { this.types.push(type); } },
+      preventDefault() {}, stopPropagation() {}, clientX: 60, clientY: 10 };
+    find(node.row, el => el.className === "card").listeners.get("dragstart")(pointer);
+    return pointer;
+  };
+  const drag = start(past.taskRows.rows[0]);
+  const target = today.taskRows.rows[1].row;
+  target.getBoundingClientRect = () => ({ top: 0, height: 20 });
+  await target.listeners.get("drop")(drag);
+  assert.equal(moved, undefined);
+  today.element.listeners.get("dragover")(drag);
+  assert.equal(today.element.classList.contains("is-date-target"), true);
+  await today.element.listeners.get("drop")(drag);
+  assert.equal(today.element.classList.contains("is-date-target"), false);
+  assert.deepEqual([saved.start, saved.end], [date + "T14:15", date + "T15:00"]);
+  const repeat = start(today.taskRows.rows[0]);
+  await tomorrow.element.listeners.get("drop")(repeat);
+  assert.equal(dialog[1].occurrence, date);
+  assert.equal(dialog[2].start, "2026-12-11");
+  assert.equal(dialog[3].dropDay, "2026-12-11");
+  const reorder = start(today.taskRows.rows[0]);
+  await target.listeners.get("drop")({ ...reorder, clientY: 1 });
+  assert.deepEqual(moved, ["daily", "other", "before"]);
+  const undated = start(today.taskRows.rows[2]);
+  tomorrow.element.listeners.get("dragover")(undated);
+  tomorrow.element.listeners.get("dragleave")({ relatedTarget: null });
+  assert.equal(tomorrow.element.classList.contains("is-date-target"), false);
+  await tomorrow.element.listeners.get("drop")(undated);
+  assert.deepEqual(saved, { id: "draft", title: "Agenda", projectId: "work",
+    allDay: true, start: "2026-12-11", end: "2026-12-11" });
 });
 
 test("private calendars disappear from the visible schedule and close their open inspector", async () => {

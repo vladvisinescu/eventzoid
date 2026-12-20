@@ -1,6 +1,6 @@
-const { ItemView, setIcon } = require("obsidian");
+const { ItemView, Notice, setIcon } = require("obsidian");
 const { randomUUID } = require("node:crypto");
-const { civilDate, civilIndex, startOfDay } = calendar;
+const { civilDate, civilIndex, moveEventToDay, startOfDay } = calendar;
 const { TaskList } = taskList;
 
 const INBOX_VIEW_TYPE = "eventzoid-inbox";
@@ -116,6 +116,31 @@ class InboxView extends ItemView {
     this.taskRows?.bottomComposer.input.focus();
   }
 
+  async rescheduleTask(event, day, initiator, pointer) {
+    if (this.plugin.isTaskHidden(event.shadowId)) return;
+    try {
+      if (event.taskUnscheduled) {
+        await this.plugin.updateLocalEvent(event, null, (record) => {
+          if (record.start) throw new Error("This task was already scheduled. Refresh and try again.");
+          return { ...record, allDay: true, start: day, end: day };
+        });
+        return;
+      }
+      if (!this.plugin.canReschedule(event)) return;
+      const next = moveEventToDay(event, event.relatedDay, day);
+      if (!next) throw new Error("That local time isn't available. Choose a different time.");
+      if (event.series) {
+        this.plugin.openRescheduleDialog(this.contentEl, event, next, {
+          position: { x: pointer.clientX, y: pointer.clientY }, dropDay: day, initiator,
+        });
+      } else {
+        await this.plugin.applyReschedule(event, next, "occurrence");
+      }
+    } catch (error) {
+      new Notice(error.message || "Could not reschedule this task.");
+    }
+  }
+
   createUpcomingGroup(day) {
     const element = this.upcomingPanel.createEl("section", { cls: "eventzoid-upcoming-group" });
     const header = element.createDiv("eventzoid-upcoming-date");
@@ -125,6 +150,7 @@ class InboxView extends ItemView {
     const body = element.createDiv("eventzoid-upcoming-group-body");
     const list = body.createDiv("eventzoid-day-task-list");
     const taskRows = new TaskList(this, list, () => this.renderUpcoming(), body, { deferComposer: true, upcoming: true });
+    taskRows.enableDateDrop(element, day && ((event, card, pointer) => this.rescheduleTask(event, day, card, pointer)));
     if (day) {
       const add = header.createEl("button", { cls: "eventzoid-upcoming-add eventzoid-task-text-action", attr: {
         type: "button", "aria-label": "Add task for " + dateLabel.format(civilDate(day)),

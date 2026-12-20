@@ -2188,6 +2188,12 @@ button.eventzoid-description-action:is(:hover, :focus-visible) {
   color: var(--text-muted);
 }
 
+.eventzoid-upcoming-group.is-date-target .eventzoid-upcoming-date {
+  background: color-mix(in srgb, var(--eventzoid-cta-accent) 12%, transparent);
+  border-color: var(--eventzoid-cta-accent);
+  color: var(--text-normal);
+}
+
 .eventzoid-upcoming button.eventzoid-upcoming-add {
   flex: none;
   height: auto;

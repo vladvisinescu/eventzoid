@@ -208,13 +208,48 @@ class TaskList {
     composer.input.focus();
   }
 
+  enableDateDrop(group, onDrop) {
+    this.dateGroup = group;
+    if (!onDrop) return; // Overdue can be a source, but has no destination date.
+    const fromAnotherDate = (pointer) => {
+      const drag = taskDrags.get(this.plugin);
+      if (drag?.list.dateGroup && drag.list !== this && pointer.dataTransfer?.types.includes(taskDragType)) return drag;
+    };
+    group.addEventListener("dragover", (pointer) => {
+      const drag = fromAnotherDate(pointer);
+      if (!drag) return;
+      pointer.preventDefault();
+      pointer.dataTransfer.dropEffect = "move";
+      if (drag.dateTarget !== group) {
+        drag.dateTarget?.classList.remove("is-date-target");
+        drag.dateTarget = group;
+        group.classList.add("is-date-target");
+      }
+    });
+    group.addEventListener("dragleave", ({ relatedTarget }) => {
+      if (relatedTarget?.nodeType && group.contains(relatedTarget)) return;
+      const drag = taskDrags.get(this.plugin);
+      if (drag?.dateTarget !== group) return;
+      group.classList.remove("is-date-target");
+      drag.dateTarget = null;
+    });
+    group.addEventListener("drop", (pointer) => {
+      const drag = fromAnotherDate(pointer);
+      if (!drag) return;
+      pointer.preventDefault();
+      pointer.stopPropagation();
+      this.endDrag();
+      return onDrop(drag.event, drag.card, pointer);
+    });
+  }
+
   enableDrag(row, card, event) {
     card.draggable = true;
     card.addEventListener("dragstart", ({ dataTransfer }) => {
       if (!dataTransfer) return;
       const id = event.shadowId;
       const targets = new Set(this.plugin.taskStore.parentOptions(id).map(({ editableRecord }) => editableRecord.id));
-      taskDrags.set(this.plugin, { id, targets, row, series: event.series });
+      taskDrags.set(this.plugin, { id, targets, row, card, event, list: this });
       dataTransfer.setData(taskDragType, id);
       dataTransfer.effectAllowed = "move";
       row.classList.add("is-task-dragging");
@@ -226,11 +261,13 @@ class TaskList {
       return ratio < 0.25 ? "before" : ratio > 0.75 ? "after" : "inside";
     };
     const targetDrag = (pointer) => {
-      const inside = positionFor(pointer) === "inside";
-      const dragged = taskDrags.get(this.plugin);
-      if ((inside && event.series) || (dragged?.series && (inside || event.parentTaskId))) return null;
       const drag = taskDrags.get(this.plugin);
-      return pointer.dataTransfer?.types.includes(taskDragType) && drag?.targets.has(event.shadowId) ? drag : null;
+      // Across dates, let the group receive the drop even when hovering over another task.
+      if (this.dateGroup && drag?.list.dateGroup && drag.list !== this) return null;
+      if (!pointer.dataTransfer?.types.includes(taskDragType) || !drag?.targets.has(event.shadowId)) return null;
+      const inside = positionFor(pointer) === "inside";
+      if ((inside && event.series) || (drag.event.series && (inside || event.parentTaskId))) return null;
+      return drag;
     };
     row.addEventListener("dragover", (pointer) => {
       const drag = targetDrag(pointer);
@@ -265,6 +302,7 @@ class TaskList {
     const drag = taskDrags.get(this.plugin);
     drag?.row.classList.remove("is-task-dragging");
     drag?.target?.removeAttribute("data-task-drop");
+    drag?.dateTarget?.classList.remove("is-date-target");
     taskDrags.delete(this.plugin);
   }
 
