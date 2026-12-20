@@ -2258,9 +2258,16 @@ button.eventzoid-description-action:is(:hover, :focus-visible) {
   padding-block-start: 8px;
 }
 
+.eventzoid-day-sections :is(.eventzoid-day-task-list, .eventzoid-habit-list, .eventzoid-done-row) {
+  padding-inline-start: 0;
+}
+
 .eventzoid-day-sections [aria-label="Tasks"] > .eventzoid-task-composer {
   margin-block-start: 8px;
-  padding-inline-start: 13px;
+}
+
+.eventzoid-day-sections .eventzoid-task-composer-arrows {
+  justify-content: flex-start;
 }
 
 /* Match the leading checkbox column. A parent has an extra gap and disclosure control. */
