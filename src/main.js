@@ -2270,7 +2270,6 @@ module.exports = class EventZoidPlugin extends Plugin {
       if (this.stopped) return;
       clearTimeout(this.inboxRefresh);
       this.inboxRefresh = setTimeout(() => {
-        for (const day of this.dayViews()) day.refreshDone();
         for (const { view } of this.app.workspace.getLeavesOfType(INBOX_VIEW_TYPE)) {
           if (view instanceof InboxView && view.tab !== "upcoming") view.render();
         }
@@ -3333,13 +3332,6 @@ module.exports = class EventZoidPlugin extends Plugin {
         else delete state.noteCompletions[key];
       });
     } catch { new Notice("Checkbox updated, but its completion date could not be saved."); }
-  }
-
-  async openCompletedSource(row) {
-    try {
-      if (row.source) await this.noteTasks.open(row.source);
-      else await this.openTaskSource(row.id);
-    } catch (error) { new Notice(error.message); }
   }
 
   async setTaskChecked(id, done, occurrence) {

@@ -1,4 +1,4 @@
-const { dateKey, startOfDay, addDays, clock, civilDate } = typeof calendar === "undefined" ? require("./calendar") : calendar;
+const { dateKey, startOfDay, addDays, clock } = typeof calendar === "undefined" ? require("./calendar") : calendar;
 
 function duration(minutes) {
   const value = Math.max(0, Math.round(minutes));
@@ -54,19 +54,4 @@ function completed(plugin, key) {
   return rows.sort((a,b) => (b.time ?? 0) - (a.time ?? 0));
 }
 
-function showDone(view, day) {
-  const rows = completed(view.plugin, day);
-  view.done.hidden = !rows.length;
-  view.doneList.empty();
-  const name = day === dateKey(new Date()) ? "Done today" : "Done on " + civilDate(day).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-  view.doneTitle.setText(name + " · " + rows.length);
-  for (const row of rows) {
-    const button = view.doneList.createEl("button", { cls: "eventzoid-done-row", attr: { type: "button", title: "Open source · " + row.title } });
-    button.createSpan({ text: "✓", attr: { "aria-hidden": "true" } });
-    button.createSpan({ text: row.title });
-    button.createEl("small", { text: row.detail });
-    button.addEventListener("click", () => view.plugin.openCompletedSource(row));
-  }
-}
-
-module.exports = { duration, schedule, noteIdentity, completed, showDone };
+module.exports = { duration, schedule, noteIdentity, completed };

@@ -168,9 +168,6 @@ class DayView extends MarkdownView {
       { deferComposer: true, upcoming: true });
     this.taskList = tasks.createDiv("eventzoid-day-task-list");
     this.taskRows = new TaskList(this, this.taskList, () => this.renderAllDayEvents(), tasks);
-    this.done = this.sections.createEl("details", { cls: "eventzoid-done", attr: { "aria-label": "Completed tasks" } });
-    this.doneTitle = this.done.createEl("summary");
-    this.doneList = this.done.createDiv();
 
     this.setLoading(true);
 
@@ -261,7 +258,6 @@ class DayView extends MarkdownView {
       ...(this.zohoEvents ?? []),
       ...this.plugin.visibleLocalEvents(date, addDays(date, 1)),
     ].sort((a, b) => a.startMs - b.startMs || a.title.localeCompare(b.title));
-    this.refreshDone();
     const visible = this.plugin.previewEvents?.(events, true) ?? events;
     if (this.projectSection && this.plugin.projects) {
       if (this.pinnedSnapshot !== this.plugin.savedProjects) {
@@ -292,10 +288,6 @@ class DayView extends MarkdownView {
         this.plugin.showEventNotes(event, key, this.leaf, click?.currentTarget).catch(() => new Notice("Could not open the event sidebar."));
       });
     }
-  }
-
-  refreshDone() {
-    if (this.loadedDay === this.key && this.done) overview.showDone(this, this.key);
   }
 
   async refreshRoutines() {

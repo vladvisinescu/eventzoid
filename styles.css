@@ -2264,7 +2264,7 @@ button.eventzoid-description-action:is(:hover, :focus-visible) {
   padding-block-start: 8px;
 }
 
-.eventzoid-day-sections :is(.eventzoid-day-task-list, .eventzoid-habit-list, .eventzoid-done-row) {
+.eventzoid-day-sections :is(.eventzoid-day-task-list, .eventzoid-habit-list) {
   padding-inline-start: 0;
 }
 
@@ -4334,8 +4334,8 @@ a.eventzoid-project-link span:first-child {
   color: var(--text-muted);
 }
 .eventzoid-project-meta > a { color: var(--eventzoid-muted-ink); }
-:is(.eventzoid-project-group, .eventzoid-done, .eventzoid-day-overdue) > summary { cursor: pointer; }
-:is(.eventzoid-project-group, .eventzoid-done, .eventzoid-day-overdue) > summary:hover { color: var(--text-normal); }
+:is(.eventzoid-project-group, .eventzoid-day-overdue) > summary { cursor: pointer; }
+:is(.eventzoid-project-group, .eventzoid-day-overdue) > summary:hover { color: var(--text-normal); }
 
 /* Time and completions */
 .eventzoid-load-row {
@@ -4388,11 +4388,10 @@ a.eventzoid-project-link span:first-child {
   text-overflow: ellipsis;
 }
 .eventzoid-clock-line[hidden], .eventzoid-load-row[hidden],
-:is(.eventzoid-done, .eventzoid-day-overdue)[hidden], .eventzoid-home-body > section[hidden] { display: none; }
+.eventzoid-day-overdue[hidden], .eventzoid-home-body > section[hidden] { display: none; }
 .eventzoid-day-overdue { margin-block: 12px; }
-.eventzoid-done { border-top: 1px solid var(--background-modifier-border); padding-top: 14px; }
-:is(.eventzoid-done, .eventzoid-day-overdue) > summary { font-size: var(--font-ui-small); font-weight: 600; color: var(--text-muted); margin-bottom: 6px; }
-button.eventzoid-done-row, button.eventzoid-home-event, button.eventzoid-home-button {
+.eventzoid-day-overdue > summary { font-size: var(--font-ui-small); font-weight: 600; color: var(--text-muted); margin-bottom: 6px; }
+button.eventzoid-home-event, button.eventzoid-home-button {
   background: transparent;
   box-shadow: none;
   color: var(--text-normal);
@@ -4409,20 +4408,19 @@ button.eventzoid-done-row, button.eventzoid-home-event, button.eventzoid-home-bu
   width: 100%;
   min-width: 0;
 }
-button.eventzoid-done-row span:first-child { color: var(--eventzoid-muted-ink); }
-button.eventzoid-done-row span:nth-child(2), button.eventzoid-home-event span {
+button.eventzoid-home-event span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-button.eventzoid-done-row small, button.eventzoid-home-event small, .eventzoid-home-body h3 span {
+button.eventzoid-home-event small, .eventzoid-home-body h3 span {
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
   font-weight: normal;
   white-space: nowrap;
   margin-inline-start: auto;
 }
-button:is(.eventzoid-done-row,.eventzoid-home-event,.eventzoid-home-button):hover {
+button:is(.eventzoid-home-event,.eventzoid-home-button):hover {
   background: var(--background-modifier-hover);
   color: var(--text-normal);
 }
@@ -4455,7 +4453,7 @@ button.eventzoid-home-button { color: var(--text-muted); width: auto; gap: 5px; 
 .eventzoid-home-gap { font-size: 11px; color: var(--text-muted); margin: 3px 0 3px 54px; }
 
 
-.eventzoid-home-page, .eventzoid-project-body, .eventzoid-dump, .eventzoid-done, .eventzoid-load-row, .eventzoid-free-gap {
+.eventzoid-home-page, .eventzoid-project-body, .eventzoid-dump, .eventzoid-load-row, .eventzoid-free-gap {
   --text-muted: color-mix(in srgb, var(--text-normal) 70%, var(--background-primary));
 }
 .eventzoid-home-body .eventzoid-project-shortcut { margin-top: 6px; }

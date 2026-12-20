@@ -94,8 +94,6 @@ On today’s page, expand **Overdue** under **Tasks** to see unfinished tasks fr
 
 Use a task’s tree button in Day to add a subtask, move it under another task in the same calendar, or make it top level. Subtasks use native indented checkboxes and appear under the parent in Day, even when scheduled for another day or left unscheduled. Overdue subtasks already listed above today’s tasks appear only once. Use the chevron to collapse the branch.
 
-**Done today** at the bottom of Day starts collapsed and follows the selected date. It includes unscheduled tasks, tasks planned for other days and recurring check-ins on the day they were logged. Click a row to open the source. EventZoid remembers the completion date of Inbox checkboxes from ordinary notes without adding anything to the note. Moving, renaming or rewriting these lines can break that association. External checkmarks need an explicit completion date to appear.
-
 ### Quick add and task views
 
 - In a task title, **Tab** nests the draft under the task above it. **Shift+Tab** moves it up one level. When the draft cannot move in that direction, the shortcut moves keyboard focus as usual.

@@ -33,8 +33,8 @@ class TaskComposer {
 new Function("require", "module", "calendar", "taskComposer", fs.readFileSync(path.join(__dirname, "../src/task-list.js"), "utf8"))(
   obsidian, taskList, calendar, { TaskComposer },
 );
-new Function("require", "module", "calendar", "habits", "journal", "hours", "pickers", "taskList", "overview", source)(
-  obsidian, day, calendar, habits, journal, hours.exports, {}, taskList.exports, { showDone() {} },
+new Function("require", "module", "calendar", "habits", "journal", "hours", "pickers", "taskList", source)(
+  obsidian, day, calendar, habits, journal, hours.exports, {}, taskList.exports,
 );
 const { DayView, ensureDayDashboard } = day.exports;
 
@@ -209,10 +209,10 @@ test("Day lists timed and all-day tasks below Habits and manages them in place",
   view.loadedDay = view.key = dayKey;
   view.renderAllDayEvents();
   const sections = view.sections.children.map(({ options }) => options.attr["aria-label"]);
-  assert.deepEqual(sections, ["Daily notes", "All-day events", "Habits", "Projects", "Tasks", "Completed tasks"]);
+  assert.deepEqual(sections, ["Daily notes", "All-day events", "Habits", "Projects", "Tasks"]);
   assert.equal(view.sections.children[0].children.some(({ tag }) => tag === "h3"), false);
   assert.equal(view.allDaySection.hidden, true);
-  const tasks = view.sections.children.at(-2);
+  const tasks = view.sections.children.at(-1);
   assert.equal(tasks.children[1], view.overdue);
   assert.equal(tasks.children[2], view.taskList);
   assert.equal(view.overdue.tag, "details");
@@ -236,7 +236,7 @@ test("Day lists timed and all-day tasks below Habits and manages them in place",
   await check.events.change();
   assert.equal(view.taskList.children[0].children[1].children[0].children[0].children[0].children[0].checked, true);
   editTask.events.click();
-  const taskToolbar = view.sections.children.at(-2).children[0];
+  const taskToolbar = tasks.children[0];
   assert.equal(view.newButton.options.cls, "eventzoid-cta");
   assert.equal(taskToolbar.children[1].options.cls, "eventzoid-cta is-compact");
   taskToolbar.children[1].events.click();
