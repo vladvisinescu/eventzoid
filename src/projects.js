@@ -7,6 +7,26 @@ const ICON = "folder-kanban";
 const PIN_LIMIT = 3;
 const { dateKey, civilDate } = calendar;
 const states = ["Active", "Parked", "Finished"];
+const projectColors = [["Default", ""], ...taskCalendars.TASK_COLORS];
+
+function projectColor(value) {
+  return projectColors.find(([, color]) => color === value)?.[1] ?? "";
+}
+
+function colorPicker(form, initial) {
+  const palette = form.createEl("fieldset", { cls: "eventzoid-project-colors" });
+  const legend = palette.createEl("legend", { text: "Color" });
+  const selection = legend.createSpan();
+  for (const [name, value] of projectColors) {
+    const swatch = palette.createEl("input", { attr: {
+      type: "radio", name: "projectColor", value, title: name, "aria-label": name,
+    } });
+    if (value) swatch.style.setProperty("--project-color", value);
+    swatch.checked = value === initial;
+    if (swatch.checked) selection.setText(name);
+    swatch.addEventListener("change", () => selection.setText(name));
+  }
+}
 
 function stateOf(project, today = dateKey(new Date())) {
   return project.state === "Parked" && project.resurface && project.resurface <= today ? "Active" : project.state;
@@ -35,7 +55,7 @@ function readProjects(value) {
       // Preserve existing handoff notes when a vault is saved by this version.
       ...(typeof item.leftOff === "string" && item.leftOff ? { leftOff: item.leftOff } : {}),
       ...(typeof item.nextMove === "string" && item.nextMove ? { nextMove: item.nextMove } : {}),
-      id: item.id, title: item.title.trim(), tracker,
+      id: item.id, title: item.title.trim(), tracker, color: projectColor(item.color),
       description: typeof item.description === "string" ? item.description : "",
       pinned: state === "Active" && item.pinned === true && pins++ < PIN_LIMIT,
     });
@@ -102,6 +122,7 @@ class Projects {
       }
       const record = {
         ...previous, id: previous?.id ?? randomUUID(), title, pinned, state: stateName, resurface,
+        color: projectColor(fields.color ?? previous?.color),
         description: fields.description.trim(), tracker: trackerUrl(fields.tracker.trim()),
       };
       state.projects = previous ? state.projects.map(p => p === previous ? record : p) : [record, ...state.projects];
@@ -199,6 +220,10 @@ class Projects {
     const pills = section.createDiv("eventzoid-project-pills");
     for (const project of pinned) {
       const pill = pills.createDiv("eventzoid-project-pill");
+      if (project.color) {
+        pill.addClass("has-project-color");
+        pill.style.setProperty("--project-color", project.color);
+      }
       projectButton(pill, project, () => this.open(project.id));
       trackerLink(pill, project);
     }
@@ -358,6 +383,7 @@ class ProjectsView extends ItemView {
       return el;
     };
     const title = field("Title", "title", { type: "text", required: "", autocomplete: "off" });
+    colorPicker(form, project?.color ?? "");
     const description = field("Description", "description", { rows: "4" });
     const tracker = field("Tracker link", "tracker", { type: "url", placeholder: "https://…" });
     const state = form.createEl("label", { text: "Status" }).createEl("select", { cls: "dropdown" });
@@ -385,7 +411,7 @@ class ProjectsView extends ItemView {
       try {
         if (remove) await this.plugin.projects.remove(project);
         else await this.plugin.projects.save(project, {
-          state: state.value, resurface: resurface.value,
+          state: state.value, resurface: resurface.value, color: form.elements.projectColor.value,
           title: title.value, description: description.value, tracker: tracker.value, pinned: pinned.checked,
         });
         this.query = "";

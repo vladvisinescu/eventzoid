@@ -100,8 +100,8 @@ function fixture(openBrowser = async () => {}) {
   new Function("require", "module", "taskList", "calendar", fs.readFileSync(path.join(__dirname, "../src/inbox.js"), "utf8"))(
     dependencies, inbox, taskList.exports, calendar);
   const projects = { exports: {} };
-  new Function("require", "module", "taskList", "calendar", fs.readFileSync(path.join(__dirname, "../src/projects.js"), "utf8"))(
-    name => name === "electron" ? { shell: { openExternal: openBrowser } } : dependencies(name), projects, taskList.exports, calendar);
+  new Function("require", "module", "taskList", "calendar", "taskCalendars", fs.readFileSync(path.join(__dirname, "../src/projects.js"), "utf8"))(
+    name => name === "electron" ? { shell: { openExternal: openBrowser } } : dependencies(name), projects, taskList.exports, calendar, require("../src/task-calendars"));
   const load = new Function("require", "module", "calendar", "taskList", "day", "google", "scratch", "weather", "habits", "assist", "hours",
     "codexSessionsPrototype", "taskCalendars", "pickers", "workspaces", "inbox", "noteTasks", "projects", "brainDump", "home", "integrations", code + "\nreturn EventZoidView;");
   const WeekView = load(dependencies, pluginModule, calendar, taskList.exports,
@@ -685,6 +685,32 @@ test("project CRUD, pin limit and links survive queued settings writes and reloa
   await restored.projects.remove(restored.projects.find(first.id));
   assert.equal(restored.saved.projects.length, 3);
   assert.equal(restored.projects.find(first.id), undefined);
+});
+
+test("project colors stay within the preset palette and survive pinning, reload and reset", async () => {
+  const plugin = await projectsFixture({ projects: [
+    { id: "studio", title: "Studio" }, { id: "unknown", title: "Unknown", color: "red" },
+  ] });
+  const project = plugin.projects.find("studio");
+  assert.equal(project.color, "");
+  assert.equal(plugin.projects.find("unknown").color, "");
+  await plugin.projects.save(project, { ...project, color: "#459F9A" });
+  const colored = plugin.projects.find("studio");
+  await plugin.projects.save(colored, { ...colored, pinned: true });
+  const restored = await projectsFixture(plugin.saved);
+  const pinned = restored.projects.find("studio");
+  assert.equal(pinned.color, "#459F9A");
+  assert.equal(pinned.pinned, true);
+  const view = restored.views.get("eventzoid-projects")({});
+  view.toolbar = new Element();
+  view.scroller = new Element();
+  view.edit(pinned);
+  const palette = find(view.scroller, el => el.tag === "fieldset");
+  assert.equal(palette.children.filter(el => el.attributes?.type === "radio").length, 9);
+  assert.equal(find(palette, el => el.checked).attributes.title, "Teal");
+  assert.equal(find(view.scroller, el => el.attributes?.type === "color"), undefined);
+  await restored.projects.save(pinned, { ...pinned, color: "" });
+  assert.equal(restored.projects.find("studio").color, "");
 });
 
 test("pinning preserves existing notes without creating activity metadata", async () => {

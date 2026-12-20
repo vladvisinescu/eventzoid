@@ -4124,6 +4124,20 @@ button.eventzoid-map-toggle[aria-pressed="true"] {
   border-radius: 999px;
 }
 
+.eventzoid-project-pill.has-project-color {
+  --project-ink: color-mix(in srgb, var(--project-color) 38%, var(--text-normal));
+  background: color-mix(in srgb, var(--project-color) 14%, var(--background-primary));
+  border-color: color-mix(in srgb, var(--project-color) 50%, var(--background-modifier-border));
+}
+
+.eventzoid-project-pill.has-project-color :is(.eventzoid-project-title, .eventzoid-project-link) {
+  color: var(--project-ink);
+}
+
+.eventzoid-project-pill.has-project-color .eventzoid-project-pie {
+  color: color-mix(in srgb, var(--project-color) 54%, var(--text-normal));
+}
+
 .eventzoid-project-pill button.eventzoid-project-title {
   min-width: 0;
   padding: 4px 10px;
@@ -4227,7 +4241,41 @@ a.eventzoid-project-link span:first-child {
 .eventzoid-project-empty svg { width: 26px; height: 26px; margin-bottom: 8px; color: color-mix(in srgb, var(--text-normal) 70%, var(--background-primary)); }
 .eventzoid-project-form { display: grid; gap: 14px; padding: 14px var(--eventzoid-inbox-inset); grid-template-columns: minmax(0, 1fr); }
 .eventzoid-project-form label { display: grid; gap: 5px; font-size: var(--font-ui-small); }
-.eventzoid-project-form :is(input:not([type="checkbox"]), textarea) { width: 100%; min-width: 0; }
+.eventzoid-project-form :is(input:not([type="checkbox"], [type="radio"]), textarea) { width: 100%; min-width: 0; }
+.eventzoid-project-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  min-width: 0;
+  margin: 0;
+  padding: 3px;
+  border: 0;
+}
+.eventzoid-project-colors legend {
+  margin-inline-start: -3px;
+  padding: 0 0 6px;
+  font-size: var(--font-ui-small);
+}
+.eventzoid-project-colors legend span { margin-inline-start: 8px; color: var(--text-muted); }
+.eventzoid-project-colors input[type="radio"] {
+  appearance: none;
+  cursor: pointer;
+  margin: 0;
+  padding: 0;
+  width: 22px;
+  height: 22px;
+  border: 1px solid color-mix(in srgb, var(--text-normal) 20%, transparent);
+  border-radius: 50%;
+  background: var(--project-color, linear-gradient(135deg, transparent 46%, var(--text-muted) 46% 54%, transparent 54%));
+  box-shadow: none;
+}
+.eventzoid-project-colors input[type="radio"]:checked {
+  outline: 2px solid var(--text-normal);
+  outline-offset: 2px;
+}
+.eventzoid-project-colors input[type="radio"]:focus-visible {
+  outline-color: var(--interactive-accent);
+}
 /* Obsidian themes typically style text inputs but leave URL inputs unstyled. */
 .eventzoid-project-form input[type="url"] {
   background: var(--background-modifier-form-field);
