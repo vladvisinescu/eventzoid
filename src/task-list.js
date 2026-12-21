@@ -19,7 +19,7 @@ function completedSection(parent, open = false) {
 
 class TaskList {
   constructor(owner, element, refresh, composerParent, { deferComposer = false, upcoming = false, completed = null,
-    inspector = false, flat = false, parentOnly = false, projectId } = {}) {
+    inspector = false, flat = false, parentOnly = false, projectId, contactId } = {}) {
     this.owner = owner;
     this.plugin = owner.plugin;
     this.element = element;
@@ -29,13 +29,14 @@ class TaskList {
     this.rows = [];
     this.composerParent = composerParent;
     this.projectId = projectId;
+    this.contactId = contactId;
     this.composers = new Set();
     this.upcoming = upcoming;
     this.completed = completed;
     this.inspector = inspector;
     this.flat = flat;
-    // Project rows use compact date labels but keep the task hierarchy.
-    this.compact = flat || Boolean(projectId);
+    // Project and contact rows use compact date labels but keep the task hierarchy.
+    this.compact = flat || Boolean(projectId || contactId);
     this.parentOnly = parentOnly;
     if (!deferComposer) this.addBottomComposer();
   }
@@ -166,7 +167,10 @@ class TaskList {
       card.createSpan({ cls: "eventzoid-day-task-meta", text: "↗ " + event.calendar });
       return row;
     }
-    if (!isReschedulePreview && !this.inspector && !this.compact) this.enableDrag(row, card, event);
+    if (!this.inspector && !this.compact) {
+      this.plugin.projects?.renderTaskLabel(card, event);
+      if (!isReschedulePreview) this.enableDrag(row, card, event);
+    }
     const details = [];
     if (this.compact) {
       details.push(event.taskUnscheduled ? "Inbox" : compactDate.format(civilDate(event.relatedDay)));

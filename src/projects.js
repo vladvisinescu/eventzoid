@@ -13,6 +13,12 @@ function projectColor(value) {
   return projectColors.find(([, color]) => color === value)?.[1] ?? "";
 }
 
+function applyProjectColor(element, project) {
+  if (!project.color) return;
+  element.addClass("has-project-color");
+  element.style.setProperty("--project-color", project.color);
+}
+
 function colorPicker(form, initial) {
   const palette = form.createEl("fieldset", { cls: "eventzoid-project-colors" });
   const legend = palette.createEl("legend", { text: "Color" });
@@ -32,11 +38,11 @@ function stateOf(project, today = dateKey(new Date())) {
   return project.state === "Parked" && project.resurface && project.resurface <= today ? "Active" : project.state;
 }
 
-function trackerUrl(text) {
+function trackerUrl(text, label = "tracker link") {
   if (!text) return "";
   const url = URL.canParse(text) && new URL(text);
   if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) {
-    throw new Error("Enter an http:// or https:// tracker link without login credentials.");
+    throw new Error("Enter an http:// or https:// " + label + " without login credentials.");
   }
   return url.href;
 }
@@ -76,11 +82,11 @@ function projectButton(parent, project, open) {
   button.createSpan({ cls: "eventzoid-project-pie", attr: { "aria-hidden": "true", "data-project": project.id } });
 }
 
-function trackerLink(parent, project) {
-  if (!project.tracker) return;
-  const url = new URL(project.tracker);
+function trackerLink(parent, project, link = project.tracker, label = "tracker") {
+  if (!link) return;
+  const url = new URL(link);
   const a = parent.createEl("a", { cls: "eventzoid-project-link", attr: {
-    href: url.href, title: url.href, "aria-label": "Open tracker for " + project.title + " at " + url.host,
+    href: url.href, title: url.href, "aria-label": "Open " + label + " for " + project.title + " at " + url.host,
     target: "_blank", rel: "noopener noreferrer",
   } });
   a.createSpan({ text: url.host.replace(/^www\./, "") });
@@ -88,22 +94,64 @@ function trackerLink(parent, project) {
   a.addEventListener("click", event => {
     event.preventDefault();
     event.stopPropagation();
-    shell.openExternal(url.href).catch(() => new Notice("Could not open the tracker link."));
+    shell.openExternal(url.href).catch(() => new Notice("Could not open the " + label + " link."));
   });
 }
 
-class Projects {
-  constructor(plugin, data) {
+class Directory {
+  constructor(plugin, View, taskKey) {
+    const { type, title, icon } = View;
     this.plugin = plugin;
+    this.type = type;
+    this.taskKey = taskKey;
+    this.View = View;
+    plugin.registerView(type, leaf => new View(leaf, this));
+    plugin.addCommand({ id: title.toLowerCase(), name: "Open " + title, callback: () => this.open() });
+    plugin.addRibbonIcon(icon, "Open EventZoid " + title, () => this.open());
+  }
+
+  find(id) { return this.records.find(item => item.id === id); }
+
+  async open(id) {
+    const { workspace } = this.plugin.app;
+    // A task link should never reveal another tab's unfinished edit form.
+    const available = workspace.getLeavesOfType(this.type).find(leaf => !id || !leaf.view.editing);
+    let leaf = available ?? workspace.getRightLeaf(false);
+    if (!available && leaf?.view instanceof DirectoryView && leaf.view.editing) leaf = workspace.getLeaf("tab");
+    if (!leaf) return;
+    if (leaf.getViewState().type !== this.type) await leaf.setViewState({ type: this.type, active: true });
+    await leaf.loadIfDeferred();
+    if (!(leaf.view instanceof this.View)) return;
+    if (!leaf.view.editing) leaf.view.show(id);
+    await workspace.revealLeaf(leaf);
+    workspace.setActiveLeaf(leaf, { focus: true });
+  }
+
+  refresh() {
+    for (const { view } of this.plugin.app.workspace.getLeavesOfType(this.type)) {
+      if (view instanceof this.View) view.refresh();
+    }
+  }
+
+  tasks(id) {
+    const today = new Date();
+    const rows = [];
+    for (const entry of this.plugin.taskStore.entries.values()) {
+      if (entry.editableRecord[this.taskKey] !== id || !this.plugin.isTaskCalendarVisible(entry.calendar)) continue;
+      const task = this.plugin.relatedTaskEvent(entry, today);
+      if (task) rows.push(task);
+    }
+    return rows;
+  }
+}
+
+class Projects extends Directory {
+  constructor(plugin, data) {
+    super(plugin, ProjectsView, "projectId");
     plugin.savedProjects = readProjects(data);
-    plugin.registerView(VIEW_TYPE, leaf => new ProjectsView(leaf, plugin));
-    plugin.addCommand({ id: "projects", name: "Open Projects", callback: () => this.open() });
-    plugin.addRibbonIcon(ICON, "Open EventZoid Projects", () => this.open());
   }
 
   get records() { return this.plugin.savedProjects; }
-  find(id) { return this.records.find(project => project.id === id); }
-
   get active() { return this.records.filter(p => stateOf(p) === "Active"); }
 
   save(previous, fields) {
@@ -134,38 +182,6 @@ class Projects {
       if (!state.projects.includes(project)) throw new Error("This project changed. Reopen it before deleting.");
       state.projects = state.projects.filter(p => p !== project);
     });
-  }
-
-  async open(id) {
-    const { workspace } = this.plugin.app;
-    // A project link should never reveal another tab's unfinished edit form.
-    const available = workspace.getLeavesOfType(VIEW_TYPE).find(leaf => !id || !leaf.view.editing);
-    let leaf = available ?? workspace.getRightLeaf(false);
-    if (id && leaf?.view instanceof ProjectsView && leaf.view.editing) leaf = workspace.getLeaf("tab");
-    if (!leaf) return;
-    if (leaf.getViewState().type !== VIEW_TYPE) await leaf.setViewState({ type: VIEW_TYPE, active: true });
-    await leaf.loadIfDeferred();
-    if (!(leaf.view instanceof ProjectsView)) return;
-    if (!leaf.view.editing) leaf.view.show(id);
-    await workspace.revealLeaf(leaf);
-    workspace.setActiveLeaf(leaf, { focus: true });
-  }
-
-  refresh() {
-    for (const { view } of this.plugin.app.workspace.getLeavesOfType(VIEW_TYPE)) {
-      if (view instanceof ProjectsView) view.refresh();
-    }
-  }
-
-  tasks(id) {
-    const today = new Date();
-    const rows = [];
-    for (const entry of this.plugin.taskStore.entries.values()) {
-      if (entry.editableRecord.projectId !== id || !this.plugin.isTaskCalendarVisible(entry.calendar)) continue;
-      const task = this.plugin.relatedTaskEvent(entry, today);
-      if (task) rows.push(task);
-    }
-    return rows;
   }
 
   progress() {
@@ -205,6 +221,24 @@ class Projects {
     trackerLink(row, project);
   }
 
+  renderTaskLabel(card, event) {
+    const record = this.plugin.taskStore.entries.get(event.shadowId)?.editableRecord;
+    const project = record?.projectId && this.find(record.projectId);
+    const contact = record?.contactId && this.plugin.contacts.find(record.contactId);
+    if (!project && !contact) return;
+    const kind = contact && this.plugin.contacts.kindOf(contact);
+    const title = [project && "Project · " + project.title, contact && kind.label + " · " + contact.title]
+      .filter(Boolean).join(" · ");
+    const label = card.createSpan({ cls: "eventzoid-task-project", attr: { title } });
+    applyProjectColor(label, project || contact);
+    if (contact) {
+      if (project) label.createSpan({ text: project.title });
+      setIcon(label.createSpan("eventzoid-contact-icon"), kind.icon);
+      label.createSpan({ text: contact.title });
+    } else label.setText(project.title);
+    card.setAttribute("aria-label", event.title + " · " + title);
+  }
+
   renderPins(section, { inline = false } = {}) {
     const pinned = this.records.filter(p => p.pinned);
     section.hidden = !pinned.length;
@@ -220,10 +254,7 @@ class Projects {
     const pills = section.createDiv("eventzoid-project-pills");
     for (const project of pinned) {
       const pill = pills.createDiv("eventzoid-project-pill");
-      if (project.color) {
-        pill.addClass("has-project-color");
-        pill.style.setProperty("--project-color", project.color);
-      }
+      applyProjectColor(pill, project);
       projectButton(pill, project, () => this.open(project.id));
       trackerLink(pill, project);
     }
@@ -231,15 +262,16 @@ class Projects {
   }
 }
 
-class ProjectsView extends ItemView {
-  constructor(leaf, plugin) {
+class DirectoryView extends ItemView {
+  constructor(leaf, directory) {
     super(leaf);
-    this.plugin = plugin;
+    this.directory = directory;
+    this.plugin = directory.plugin;
   }
 
-  getViewType() { return VIEW_TYPE; }
-  getDisplayText() { return "Projects"; }
-  getIcon() { return ICON; }
+  getViewType() { return this.constructor.type; }
+  getDisplayText() { return this.constructor.title; }
+  getIcon() { return this.constructor.icon; }
 
   async onOpen() {
     this.contentEl.empty();
@@ -261,34 +293,34 @@ class ProjectsView extends ItemView {
 
   refresh() {
     if (!this.scroller || this.editing) return;
-    if (this.snapshot !== this.plugin.savedProjects || this.renderedDay !== dateKey(new Date())) this.render();
+    if (this.snapshot !== this.directory.records || this.renderedDay !== dateKey(new Date())) this.render();
     else if (this.rows) this.renderTasks();
-    else this.plugin.projects.refreshProgress(this.scroller);
+    else this.directory.refreshProgress?.(this.scroller);
     this.eventInspector?.renderContext();
   }
 
   render() {
-    const projects = this.plugin.projects;
-    this.snapshot = projects.records;
+    const { directory } = this;
+    this.snapshot = directory.records;
     this.renderedDay = dateKey(new Date());
     this.toolbar.empty();
     this.scroller.empty();
-    const current = projects.find(this.selected);
+    const current = directory.find(this.selected);
     if (current) {
-      const active = stateOf(current, this.renderedDay) === "Active";
-      action(this.toolbar, "Projects", () => this.show(), "chevron-left", "eventzoid-project-back");
+      const active = this.canAddTasks(current);
+      action(this.toolbar, this.getDisplayText(), () => this.show(), "chevron-left", "eventzoid-project-back");
       if (active) action(this.toolbar, "New task", () => this.rows.startDraft(), "plus", "eventzoid-cta is-compact");
-      this.projectHeader(current, true);
+      this.renderHeader(current);
       this.taskHeading = this.scroller.createEl("h4");
-      // Keep drafts across header changes (e.g. pinning), but never move them between projects.
-      if (this.rows?.projectId === current.id && Boolean(this.rows.bottomComposer) === active) {
+      // Keep drafts across header changes (e.g. pinning), but never move them between records.
+      if (this.rows?.[directory.taskKey] === current.id && Boolean(this.rows.bottomComposer) === active) {
         this.scroller.append(this.rows.composerParent);
         this.scroller.append(this.completed.element);
       } else {
         const section = this.scroller.createDiv("eventzoid-inbox-active");
         this.completed = taskList.completedSection(this.scroller, true);
         this.rows = new taskList.TaskList(this, section.createDiv("eventzoid-day-task-list"),
-          () => this.renderTasks(), section, { deferComposer: !active, projectId: current.id, completed: this.completed.list });
+          () => this.renderTasks(), section, { deferComposer: !active, [directory.taskKey]: current.id, completed: this.completed.list });
       }
       this.renderTasks();
       return;
@@ -296,6 +328,114 @@ class ProjectsView extends ItemView {
     this.rows = null;
     this.completed = null;
     this.selected = null;
+    this.renderDirectory();
+  }
+
+  search(render) {
+    const name = this.getDisplayText().toLowerCase();
+    const searchBar = this.scroller.createDiv("eventzoid-project-search");
+    const search = searchBar.createEl("input", { attr: {
+      type: "search", placeholder: "Search all " + name + "…", "aria-label": "Search all " + name,
+    } });
+    search.value = this.query ?? "";
+    const list = this.scroller.createDiv("eventzoid-project-list");
+    const renderList = () => {
+      list.empty();
+      render(list, search.value.trim().toLowerCase());
+      if (!list.children.length) list.createEl("p", { cls: "eventzoid-muted", text: "No " + name + " match." });
+    };
+    search.addEventListener("input", () => { this.query = search.value; renderList(); });
+    renderList();
+  }
+
+  renderTasks() {
+    if (!this.rows) return;
+    const events = this.directory.tasks(this.selected);
+    const completed = events.filter(event => event.taskTreeDone).length;
+    const active = events.length - completed;
+    this.taskHeading.setText(events.length ? "Tasks · " + active : "No tasks yet");
+    this.rows.element.hidden = !active;
+    this.completed.setCount(completed);
+    this.rows.render(events);
+  }
+
+  edit(record) {
+    const noun = this.noun;
+    this.editing = true;
+    this.toolbar.empty();
+    this.toolbar.createEl("h3", { text: (record ? "Edit " : "New ") + noun });
+    this.scroller.empty();
+    this.scroller.scrollTop = 0;
+    const form = this.scroller.createEl("form", { cls: "eventzoid-project-form" });
+    const field = (label, key, attr) => {
+      const wrap = form.createEl("label", { text: label });
+      const el = wrap.createEl(attr.rows ? "textarea" : "input", { attr });
+      el.value = record?.[key] ?? "";
+      return el;
+    };
+    const { focus, values, restore } = this.editFields(form, field, record);
+    const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
+    const controls = form.createDiv("eventzoid-project-actions");
+    let busy = false;
+    const commit = async (remove) => {
+      if (busy) return;
+      busy = true;
+      for (const element of form.elements) element.disabled = true;
+      try {
+        if (remove) await this.directory.remove(record);
+        else await this.directory.save(record, values());
+        this.query = "";
+        this.show(remove ? null : this.selected);
+      } catch (error) {
+        status.setText(error.message);
+        for (const element of form.elements) element.disabled = false;
+        restore?.();
+      } finally { busy = false; }
+    };
+    if (record) {
+      const confirm = form.createDiv("eventzoid-project-confirm");
+      confirm.hidden = true;
+      confirm.createEl("p", { text: "Delete “" + record.title + "”? Its tasks will stay in their calendars." });
+      const buttons = confirm.createDiv("eventzoid-project-actions");
+      const keep = action(buttons, "Keep " + noun, () => {
+        confirm.hidden = true;
+        controls.hidden = false;
+        trash.focus();
+      }, null, "eventzoid-project-cancel");
+      action(buttons, "Delete " + noun, () => commit(true), null, "mod-warning");
+      const trash = action(controls, "Delete " + noun, () => {
+        confirm.hidden = false;
+        controls.hidden = true;
+        keep.focus();
+      }, "trash-2");
+    }
+    action(controls, "Cancel", () => this.show(this.selected), null, "eventzoid-project-cancel");
+    controls.createEl("button", { cls: "eventzoid-cta", text: record ? "Save" : "Create " + noun, attr: { type: "submit" } });
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      if (!controls.hidden) commit(false);
+    });
+    form.addEventListener("keydown", event => {
+      if (event.key !== "Escape" || busy || event.isComposing) return;
+      event.stopPropagation();
+      event.preventDefault();
+      if (controls.hidden) form.querySelector(".eventzoid-project-confirm button").click();
+      else this.show(this.selected);
+    });
+    focus.focus();
+  }
+}
+
+class ProjectsView extends DirectoryView {
+  static type = VIEW_TYPE;
+  static title = "Projects";
+  static icon = ICON;
+  noun = "project";
+  canAddTasks(project) { return stateOf(project, this.renderedDay) === "Active"; }
+  renderHeader(project) { this.projectHeader(project, true); }
+
+  renderDirectory() {
+    const projects = this.directory;
     const heading = this.toolbar.createEl("h3", { text: "Projects" });
     heading.createSpan({ text: String(projects.records.length) });
     action(this.toolbar, "New project", () => this.edit(), "plus", "eventzoid-cta is-compact");
@@ -304,16 +444,9 @@ class ProjectsView extends ItemView {
       setIcon(empty.createDiv(), ICON);
       empty.createEl("strong", { text: "No projects yet" });
       empty.createEl("p", { text: "Create a project, then pin it to keep it in sight in Day." });
+      return;
     }
-    if (!projects.records.length) return;
-    const searchBar = this.scroller.createDiv("eventzoid-project-search");
-    const search = searchBar.createEl("input", {
-      attr: { type: "search", placeholder: "Search all projects…", "aria-label": "Search all projects" } });
-    search.value = this.query ?? "";
-    const list = this.scroller.createDiv("eventzoid-project-list");
-    const renderList = () => {
-      list.empty();
-      const query = search.value.trim().toLowerCase();
+    this.search((list, query) => {
       const items = projects.records.filter(project =>
         [project.title, project.description].some(text => text.toLowerCase().includes(query)));
       for (const title of states) {
@@ -329,16 +462,14 @@ class ProjectsView extends ItemView {
         section.createEl(archive ? "summary" : "h4", { text: title + " · " + group.length });
         for (const project of group) this.projectHeader(project, false, section);
       }
-      if (!items.length) list.createEl("p", { cls: "eventzoid-muted", text: "No projects match." });
       projects.refreshProgress(list);
-    };
-    search.addEventListener("input", () => { this.query = search.value; renderList(); });
-    renderList();
+    });
   }
 
   projectHeader(project, detail, parent = this.scroller) {
     const state = stateOf(project, this.renderedDay);
     const card = parent.createEl("article", { cls: "eventzoid-project-row" });
+    applyProjectColor(card, project);
     const line = card.createDiv("eventzoid-project-line");
     if (detail) line.createEl("h3", { text: project.title });
     else projectButton(line, project, () => this.show(project.id));
@@ -364,30 +495,7 @@ class ProjectsView extends ItemView {
     }
   }
 
-  renderTasks() {
-    if (!this.rows) return;
-    const events = this.plugin.projects.tasks(this.selected);
-    const completed = events.filter(event => event.taskTreeDone).length;
-    const active = events.length - completed;
-    this.taskHeading.setText(events.length ? "Tasks · " + active : "No tasks yet");
-    this.rows.element.hidden = !active;
-    this.completed.setCount(completed);
-    this.rows.render(events);
-  }
-
-  edit(project) {
-    this.editing = true;
-    this.toolbar.empty();
-    this.toolbar.createEl("h3", { text: project ? "Edit project" : "New project" });
-    this.scroller.empty();
-    this.scroller.scrollTop = 0;
-    const form = this.scroller.createEl("form", { cls: "eventzoid-project-form" });
-    const field = (label, key, attr) => {
-      const wrap = form.createEl("label", { text: label });
-      const el = wrap.createEl(attr.rows ? "textarea" : "input", { attr });
-      el.value = project?.[key] ?? "";
-      return el;
-    };
+  editFields(form, field, project) {
     const title = field("Title", "title", { type: "text", required: "", autocomplete: "off" });
     colorPicker(form, project?.color ?? "");
     const description = field("Description", "description", { rows: "4" });
@@ -407,59 +515,17 @@ class ProjectsView extends ItemView {
     showState();
     pinned.checked = Boolean(project?.pinned);
     label.createSpan({ text: "Pin to Day" });
-    const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
-    const controls = form.createDiv("eventzoid-project-actions");
-    let busy = false;
-    const commit = async (remove) => {
-      if (busy) return;
-      busy = true;
-      for (const element of form.elements) element.disabled = true;
-      try {
-        if (remove) await this.plugin.projects.remove(project);
-        else await this.plugin.projects.save(project, {
-          state: state.value, resurface: resurface.value, color: form.elements.projectColor.value,
-          title: title.value, description: description.value, tracker: tracker.value, pinned: pinned.checked,
-        });
-        this.query = "";
-        this.show(remove ? null : this.selected);
-      } catch (error) {
-        status.setText(error.message);
-        for (const element of form.elements) element.disabled = false;
-        showState();
-      } finally { busy = false; }
+    return {
+      focus: title, restore: showState,
+      values: () => ({
+        state: state.value, resurface: resurface.value, color: form.elements.projectColor.value,
+        title: title.value, description: description.value, tracker: tracker.value, pinned: pinned.checked,
+      }),
     };
-    if (project) {
-      const confirm = form.createDiv("eventzoid-project-confirm");
-      confirm.hidden = true;
-      confirm.createEl("p", { text: "Delete “" + project.title + "”? Its tasks will stay in their calendars." });
-      const buttons = confirm.createDiv("eventzoid-project-actions");
-      const keep = action(buttons, "Keep project", () => {
-        confirm.hidden = true;
-        controls.hidden = false;
-        trash.focus();
-      }, null, "eventzoid-project-cancel");
-      action(buttons, "Delete project", () => commit(true), null, "mod-warning");
-      const trash = action(controls, "Delete project", () => {
-        confirm.hidden = false;
-        controls.hidden = true;
-        keep.focus();
-      }, "trash-2");
-    }
-    action(controls, "Cancel", () => this.show(this.selected), null, "eventzoid-project-cancel");
-    controls.createEl("button", { cls: "eventzoid-cta", text: project ? "Save" : "Create project", attr: { type: "submit" } });
-    form.addEventListener("submit", event => {
-      event.preventDefault();
-      if (!controls.hidden) commit(false);
-    });
-    form.addEventListener("keydown", event => {
-      if (event.key !== "Escape" || busy || event.isComposing) return;
-      event.stopPropagation();
-      event.preventDefault();
-      if (controls.hidden) form.querySelector(".eventzoid-project-confirm button").click();
-      else this.show(this.selected);
-    });
-    title.focus();
   }
 }
 
-module.exports = { Projects, ProjectsView, VIEW_TYPE, readProjects, stateOf };
+module.exports = {
+  Projects, ProjectsView, VIEW_TYPE, readProjects, stateOf,
+  Directory, DirectoryView, action, colorPicker, projectColor, applyProjectColor, trackerUrl, trackerLink,
+};

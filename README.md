@@ -131,10 +131,18 @@ Open **EventZoid: Open Projects** from the command palette or use the folder ico
 - Hover over a non-repeating task in an active project and click **Add sub-task** to create a child in the same project and calendar. Subtasks nest under their parent even across dates. Use the chevron to collapse or expand a branch. If the parent is outside the project, the subtask appears at the top level.
 - Change **Status** to **Parked** to remove a project from active lists and clear its pin. Set **Resurface on** to bring it back on a future date, or leave it blank until you reactivate it. **Finished** projects stay in the searchable archive. Existing assignments and dates stay intact in either state.
 - **Pin to Day** keeps up to three projects above Tasks on every day. Click a title to see the full description and assigned tasks from visible calendars. Click the arrow or domain to open the tracker.
-- Choose a **Color** when creating or editing a project to tint its pinned Day pill and progress pie. Pick **Default** to restore the neutral style. Task calendar colors stay independent.
+- Choose a **Color** when creating or editing a project. It appears in the Projects list, the project header, pinned Day pills and small project labels on assigned tasks in Day, Inbox and Upcoming. Pick **Default** for a neutral label. Task calendar colors stay independent.
 - The pie after each project title in Projects and Day shows the share of assigned tasks checked off across all dates. Hover for the percentage and count. Each assigned checkbox counts once, including subtasks and recurring tasks. Cancelled tasks and hidden calendars are excluded.
 - Choose **Project** in the task composer or change it in the task editor. Each managed task can belong to one project, independently of its calendar, tags and parent. A recurring task belongs to the same project across occurrences. Select the project title in task details to open its description and task list. Habits and ordinary note checkboxes stay separate.
 - Use the pencil to edit or delete a project. Deletion leaves its tasks in place and they appear unassigned. Project records live in the vault’s EventZoid plugin data. Managed tasks store a project ID in their existing metadata.
+
+## Contacts
+
+Run **EventZoid: Open Contacts** or click the contact card on the ribbon. Choose **New contact**, pick **Person** (silhouette) or **Business** (storefront), and enter a name. Notes, phone, email, website and color are optional.
+
+- Search by name, type, notes, phone, email or website. Open a name to see its details and tasks from visible calendars. Use the pencil to edit or delete it.
+- Create a task on a contact’s page to link it automatically. After you save your first contact, **Contact** also appears in the task composer and editor. One task can link to both a contact and a project. A recurring task shares its contact across occurrences.
+- Contact details live in the vault’s EventZoid plugin data. Managed tasks store only the contact ID. Deleting a contact leaves its tasks and their project assignments intact.
 
 ## Memo
 

@@ -15,7 +15,7 @@ class Element {
     this.children = [];
     this.listeners = new Map();
     this.isConnected = true;
-    this.style = { setProperty() {} };
+    this.style = { setProperty(key, value) { this[key] = value; } };
     this.dataset = {};
     const classes = new Set(this.className?.split(" "));
     this.classList = { contains: cls => classes.has(cls), add: cls => classes.add(cls), remove: cls => classes.delete(cls) };
@@ -102,12 +102,15 @@ function fixture(openBrowser = async () => {}) {
   const projects = { exports: {} };
   new Function("require", "module", "taskList", "calendar", "taskCalendars", fs.readFileSync(path.join(__dirname, "../src/projects.js"), "utf8"))(
     name => name === "electron" ? { shell: { openExternal: openBrowser } } : dependencies(name), projects, taskList.exports, calendar, require("../src/task-calendars"));
+  const contacts = { exports: {} };
+  new Function("require", "module", "projects", fs.readFileSync(path.join(__dirname, "../src/contacts.js"), "utf8"))(
+    dependencies, contacts, projects.exports);
   const load = new Function("require", "module", "calendar", "taskList", "day", "google", "scratch", "weather", "habits", "assist", "hours",
-    "codexSessionsPrototype", "taskCalendars", "pickers", "workspaces", "inbox", "noteTasks", "projects", "brainDump", "home", "integrations", code + "\nreturn EventZoidView;");
+    "codexSessionsPrototype", "taskCalendars", "pickers", "workspaces", "inbox", "noteTasks", "projects", "contacts", "brainDump", "home", "integrations", code + "\nreturn EventZoidView;");
   const WeekView = load(dependencies, pluginModule, calendar, taskList.exports,
     { DayView, TYPE_PROPERTY: "eventzoid-type" }, { GoogleCalendar: class {}, openBrowser }, {},
     { Weather: class {}, readWeatherLocation: () => null }, { RoutineStore: class {} }, { LlamaClient: class {} }, {},
-    { registerCodexSessions() {} }, require("../src/task-calendars"), {}, { readWorkspaces: () => [], registerWorkspaces() {} }, inbox.exports, require("../src/note-tasks"), projects.exports, { register() {} }, { register() {} }, { register() {} });
+    { registerCodexSessions() {} }, require("../src/task-calendars"), {}, { readWorkspaces: () => [], registerWorkspaces() {} }, inbox.exports, require("../src/note-tasks"), projects.exports, contacts.exports, { register() {} }, { register() {} }, { register() {} });
   const Plugin = pluginModule.exports;
   const plugin = new Plugin();
   const actions = [];
@@ -826,6 +829,48 @@ test("project tasks span dates, omit hidden calendars and stay intact on project
   assert.equal(plugin.unscheduledTaskEvent(entries.get("Listen")).title, "Listen");
 });
 
+test("project headers and task labels follow project colors without overriding the task calendar", async () => {
+  const plugin = await projectsFixture({ projects: [
+    { id: "music", title: "Music", color: "#459F9A" }, { id: "plain", title: "Notes" },
+  ] });
+  const project = plugin.projects.find("music");
+  const projects = plugin.views.get("eventzoid-projects")({});
+  projects.scroller = new Element();
+  for (const detail of [false, true]) {
+    projects.projectHeader(project, detail);
+    assert.equal(projects.scroller.lastElementChild.style["--project-color"], project.color);
+  }
+  const category = { id: "studio", name: "Studio", color: "#E87873" };
+  for (const [id, projectId, day] of [["Mix", "music", date], ["Export", "music"], ["Read", "plain"], ["Other"]]) {
+    const task = { id, title: id, projectId, start: day, end: day, allDay: !!day };
+    plugin.taskStore.entries.set(id, { editableRecord: task, record: day ? task : null, calendar: category, status: " " });
+  }
+  plugin.notesForCard = () => [];
+  const inbox = plugin.views.get("eventzoid-inbox")({});
+  await inbox.onOpen();
+  const label = row => find(row, el => el.className === "eventzoid-task-project");
+  const [assigned, plain, unassigned] = inbox.taskRows.rows;
+  assert.equal(label(assigned.row).textContent, "Music");
+  assert.equal(label(assigned.row).style["--project-color"], project.color);
+  assert.equal(label(assigned.row).parentElement.style["--eventzoid-event-color"], category.color);
+  assert.equal(label(plain.row).textContent, "Notes");
+  assert.equal(label(plain.row).classList.contains("has-project-color"), false);
+  assert.equal(label(unassigned.row), undefined);
+  const { groups } = plugin.upcomingTasks(calendar.civilDate(date), 1);
+  const group = inbox.createUpcomingGroup(date);
+  group.taskRows.render(groups.get(date), date);
+  assert.equal(label(group.element).textContent, "Music");
+  inbox.tagRows.render(groups.get(date));
+  assert.equal(label(inbox.tagRows.element), undefined);
+  await plugin.projects.save(project, { ...project, title: "Tracks", color: "#AC83CF" });
+  inbox.render();
+  assert.equal(label(inbox.taskRows.element).textContent, "Tracks");
+  assert.equal(label(inbox.taskRows.element).style["--project-color"], "#AC83CF");
+  await plugin.projects.remove(plugin.projects.find("music"));
+  inbox.render();
+  assert.equal(label(inbox.taskRows.rows[0].row), undefined);
+});
+
 test("project composer keeps its scope on repeat saves, pinning and project switches", async () => {
   const plugin = await projectsFixture({ projects: [
     { id: "music", title: "Music" }, { id: "code", title: "Code" },
@@ -1011,4 +1056,83 @@ test("Zoho events stay read-only even with Google write permissions", async () =
   assert.equal(plugin.canReschedule(event), false);
   assert.equal(plugin.canEditGoogleEvent(event), false);
   await assert.rejects(plugin.applyReschedule(event, event, "occurrence"), /read-only/);
+});
+
+test("contacts keep their type, details and identity through queued writes, edits and reload", async () => {
+  const plugin = await projectsFixture({ projects: [{ id: "p", title: "Work" }] });
+  const person = { title: " Ada ", description: " Friend ", phone: " 123 ", email: "ada@example.org" };
+  const shop = { title: "Corner shop", kind: "business", website: "https://example.org", color: "#459F9A" };
+  await Promise.all([plugin.contacts.save(null, person), plugin.contacts.save(null, shop), plugin.saveAssistModel("test")]);
+  const [ada, business] = plugin.contacts.sorted;
+  assert.equal(ada.title, "Ada");
+  assert.equal(ada.kind, "person");
+  assert.equal(ada.phone, "123");
+  assert.equal(ada.description, "Friend");
+  assert.equal(business.website, "https://example.org/");
+  assert.deepEqual(plugin.projects.records.map(p => p.title), ["Work"]);
+  await assert.rejects(plugin.contacts.save(ada, { title: " " }), /name/);
+  await assert.rejects(plugin.contacts.save(business, { ...business, website: "file:///tmp/secret" }), /website/);
+  await plugin.contacts.save(ada, { ...ada, title: "Ada Soler" });
+  await assert.rejects(plugin.contacts.remove(ada), /changed/);
+  const restored = await projectsFixture(plugin.saved);
+  assert.deepEqual(restored.contacts.find(ada.id), { ...ada, title: "Ada Soler" });
+  assert.deepEqual(restored.contacts.find(business.id), business);
+  assert.equal(restored.contacts.kindOf(business).icon, "store");
+  assert.equal(restored.contacts.kindOf(ada).icon, "user");
+  await restored.contacts.remove(restored.contacts.find(business.id));
+  assert.equal(restored.saved.contacts.length, 1);
+});
+
+test("contact tasks retain their own project and survive contact deletion", async () => {
+  const plugin = await projectsFixture({
+    contacts: [{ id: "c", title: "Shop", kind: "business" }, { id: "a", title: "Ada" }],
+    projects: [{ id: "p", title: "Renovation" }],
+  });
+  const view = plugin.views.get("eventzoid-contacts")({});
+  const calendar = { id: "cal", name: "Personal" };
+  plugin.taskStore.calendars = [calendar];
+  plugin.taskStore.import = async (id, [task]) => {
+    plugin.taskStore.entries.set(task.id, { editableRecord: task, calendar, status: " " });
+  };
+  plugin.eventCard = surface => surface.createDiv();
+  plugin.refreshTaskCalendars = () => view.refresh();
+  await view.onOpen();
+  const search = find(view.scroller, el => el.attributes?.type === "search");
+  search.value = "BUSINESS";
+  search.listeners.get("input")();
+  assert.equal(find(view.scroller, el => el.attributes?.["aria-label"] === "Ada"), undefined);
+  find(view.scroller, el => el.attributes?.["aria-label"] === "Shop").click();
+  const composer = view.rows.bottomComposer;
+  assert.equal(composer.options.tools.contact.title, "Business · Shop");
+  assert.equal(composer.options.tools.contact.disabled, true);
+  composer.options.open("project");
+  find(composer.options.panel, el => el.textContent === "Renovation").parentElement.click();
+  composer.input.value = "Order paint";
+  await composer.save("cal");
+  composer.input.value = "Ask for hours";
+  await composer.save("cal");
+  assert.equal(plugin.contacts.tasks("c").length, 2);
+  assert.equal(plugin.projects.tasks("p").length, 1);
+  const card = new Element();
+  plugin.projects.renderTaskLabel(card, plugin.projects.tasks("p")[0]);
+  assert.match(card.attributes["aria-label"], /Project · Renovation · Business · Shop/);
+  plugin.taskVisibility.cal = false;
+  assert.equal(plugin.contacts.tasks("c").length, 0);
+  plugin.taskVisibility.cal = true;
+  await plugin.contacts.remove(plugin.contacts.find("c"));
+  assert.equal(plugin.taskStore.entries.size, 2);
+  assert.equal(plugin.projects.tasks("p").length, 1);
+  await assert.rejects(plugin.createTask({ title: "Stale", contactId: "c" }, { calendarId: "cal" }), /existing contact/);
+  const project = plugin.views.get("eventzoid-projects")({});
+  project.scroller = new Element();
+  project.toolbar = new Element();
+  project.show("p");
+  const draft = project.rows.bottomComposer;
+  draft.options.open("contact");
+  find(draft.options.panel, el => el.textContent === "Ada").parentElement.click();
+  draft.input.value = "Call";
+  await draft.save("cal");
+  assert.equal(plugin.contacts.tasks("a").length, 1);
+  assert.equal(plugin.projects.tasks("p").length, 2);
+  assert.equal(draft.options.contactId, undefined);
 });

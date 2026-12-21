@@ -206,7 +206,9 @@ function readCalendar(file, markdown, dates) {
     } else {
       continue;
     }
-    if (typeof value.projectId === "string" && value.projectId) editableRecord.projectId = value.projectId;
+    for (const key of ["projectId", "contactId"]) {
+      if (typeof value[key] === "string" && value[key]) editableRecord[key] = value[key];
+    }
     result.entries.set(taskId, {
       record, editableRecord, index, indent, parentId, bullets, history,
       literalSuffix: value.literalSuffix, pending: repeating(record) ? dates.nextDue(record, history) : null, autoProgress: autoProgress === true, detailsIndex: detail.index,
@@ -258,9 +260,11 @@ function renderTask(record, settings, previous) {
   const globalFilter = typeof settings?.globalFilter === "string" ? settings.globalFilter.trim().replace(/\s*\r?\n\s*/g, " ") : "";
   const filter = globalFilter && !title.includes(globalFilter) ? globalFilter : "";
   const { id, title: _title, description, ...details } = record;
-  // Timing-only edits rebuild the schedule fields without touching project membership.
-  details.projectId ??= previous?.editableRecord.projectId;
-  if (!details.projectId) delete details.projectId;
+  // Timing-only edits omit assignments. An explicit empty string clears one.
+  for (const key of ["projectId", "contactId"]) {
+    details[key] ??= previous?.editableRecord[key];
+    if (!details[key]) delete details[key];
+  }
   if (previous?.history?.length) details.history = previous.history;
   const suffix = splitTask(title).fields;
   if (suffix && (record.literalSuffix || previous?.literalSuffix)) details.literalSuffix = suffix;

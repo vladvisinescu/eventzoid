@@ -2155,7 +2155,7 @@ button.eventzoid-description-action:is(:hover, :focus-visible) {
   --eventzoid-branch-color: color-mix(in srgb, var(--text-muted) 28%, transparent);
 }
 
-.workspace-leaf-content:is([data-type="eventzoid-inbox"], [data-type="eventzoid-projects"]) .view-content.eventzoid-inbox-view {
+.workspace-leaf-content:is([data-type="eventzoid-inbox"], [data-type="eventzoid-projects"], [data-type="eventzoid-contacts"]) .view-content.eventzoid-inbox-view {
   --eventzoid-inbox-inset: 12px;
   container: eventzoid-inbox / inline-size;
   display: grid;
@@ -3006,6 +3006,59 @@ button.eventzoid-day-task-toggle[aria-expanded="false"]:hover {
   text-align: end;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.eventzoid-task-project {
+  background: color-mix(in srgb, var(--text-normal) 7%, transparent);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 999px;
+  color: var(--text-muted);
+  flex: none;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  max-inline-size: min(28%, 16ch);
+  overflow: hidden;
+  padding-inline: 6px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eventzoid-task-project:has(.eventzoid-contact-icon) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-inline-size: min(32%, 24ch);
+}
+.eventzoid-task-project .eventzoid-contact-icon { flex: none; }
+.eventzoid-task-project .eventzoid-contact-icon svg { width: 12px; height: 12px; }
+.eventzoid-task-project > span:not(.eventzoid-contact-icon) { overflow: hidden; text-overflow: ellipsis; }
+
+.eventzoid-task-project + .eventzoid-day-task-meta {
+  margin-inline-start: 4px;
+  min-inline-size: 0;
+  max-inline-size: 34%;
+}
+
+@container eventzoid-task-row (max-width: 470px) {
+  .eventzoid-day-task-surface:has(.eventzoid-task-project) { --eventzoid-task-actions-width: 60px; }
+  .eventzoid-day-task-surface:has(.eventzoid-task-project) .eventzoid-day-task-action-label { display: none; }
+}
+
+/* Give the title its own line in a narrow pane, keeping any note count beside it. */
+@container eventzoid-task-row (max-width: 380px) {
+  .eventzoid-day-task-row .eventzoid-event:has(> .eventzoid-task-project) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    height: auto;
+    padding-block: 4px;
+  }
+  .eventzoid-event:has(> .eventzoid-task-project) > .eventzoid-event-copy { grid-area: 1 / 1 / 2 / 3; }
+  .eventzoid-event:has(> .eventzoid-task-project) > .eventzoid-note-count { grid-area: 1 / 3; }
+  .eventzoid-task-project, .eventzoid-task-project:has(.eventzoid-contact-icon) { grid-area: 2 / 1; max-inline-size: min(40cqi, 16ch); }
+  .eventzoid-task-project + .eventzoid-day-task-meta { grid-area: 2 / 2 / 3 / -1; max-inline-size: none; }
+  .eventzoid-day-task-surface:has(.eventzoid-task-project)::after { display: none; }
+  .eventzoid-day-task-surface .is-task-done:has(.eventzoid-task-project) .eventzoid-event-title { text-decoration: line-through; }
 }
 
 .eventzoid-day-task-row:is(:hover, :focus-within) .eventzoid-day-task-surface:has(> .eventzoid-day-task-actions) {
@@ -4131,6 +4184,39 @@ button.eventzoid-map-toggle[aria-pressed="true"] {
 .eventzoid-project-search { padding: 8px var(--eventzoid-inbox-inset); }
 .eventzoid-project-search input { display: block; width: 100%; }
 
+.eventzoid-contact-types {
+  display: flex;
+  gap: 4px;
+  background: var(--background-secondary);
+  padding: 3px;
+  border-radius: var(--radius-m);
+}
+
+.eventzoid-contact-types button {
+  flex: 1;
+  gap: 6px;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.eventzoid-contact-types button:hover { background: var(--background-modifier-hover); }
+.eventzoid-contact-types button[aria-pressed="true"] {
+  background: var(--eventzoid-muted-fill);
+  color: var(--eventzoid-muted-ink);
+  box-shadow: inset 0 0 0 1px var(--eventzoid-muted-hover);
+}
+
+.eventzoid-contact-types span,
+.eventzoid-contact-icon,
+.eventzoid-contact-info { display: flex; align-items: center; }
+.eventzoid-contact-icon { color: var(--project-ink, var(--text-muted)); }
+.eventzoid-contact-types svg,
+.eventzoid-contact-info svg { display: block; width: 15px; height: 15px; }
+.eventzoid-contact-info { gap: 7px; margin-block: 4px; font-size: var(--font-ui-small); user-select: text; }
+.eventzoid-contact-info, .eventzoid-contact h3 { overflow-wrap: anywhere; }
+.eventzoid-project-list .eventzoid-contact p.is-preview { padding-inline-start: 22px; }
+
 .eventzoid-project-row { padding: 7px var(--eventzoid-inbox-inset); }
 .eventzoid-project-body > .eventzoid-project-row { padding-block: 10px; }
 .eventzoid-project-list > p { padding-inline: var(--eventzoid-inbox-inset); }
@@ -4231,17 +4317,31 @@ button.eventzoid-map-toggle[aria-pressed="true"] {
   border-radius: 999px;
 }
 
-.eventzoid-project-pill.has-project-color {
+:is(.eventzoid-project-row, .eventzoid-project-pill, .eventzoid-task-project).has-project-color {
   --project-ink: color-mix(in srgb, var(--project-color) 38%, var(--text-normal));
+}
+
+.eventzoid-project-row.has-project-color {
+  background: color-mix(in srgb, var(--project-color) 6%, transparent);
+  box-shadow: inset 3px 0 var(--project-color);
+}
+
+:is(.eventzoid-project-pill, .eventzoid-task-project).has-project-color {
   background: color-mix(in srgb, var(--project-color) 14%, var(--background-primary));
   border-color: color-mix(in srgb, var(--project-color) 50%, var(--background-modifier-border));
 }
 
-.eventzoid-project-pill.has-project-color :is(.eventzoid-project-title, .eventzoid-project-link) {
+.eventzoid-task-project.has-project-color,
+.eventzoid-project-row.has-project-color .eventzoid-project-line :is(h3, button[aria-pressed="true"]),
+:is(.eventzoid-project-pill, .eventzoid-project-row).has-project-color :is(.eventzoid-project-title, .eventzoid-project-link) {
   color: var(--project-ink);
 }
 
-.eventzoid-project-pill.has-project-color .eventzoid-project-pie {
+.eventzoid-project-row.has-project-color .eventzoid-project-line button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--project-color) 14%, transparent);
+}
+
+:is(.eventzoid-project-pill, .eventzoid-project-row).has-project-color .eventzoid-project-pie {
   color: color-mix(in srgb, var(--project-color) 54%, var(--text-normal));
 }
 
@@ -4393,8 +4493,8 @@ a.eventzoid-project-link span:first-child {
 .eventzoid-project-colors input[type="radio"]:focus-visible {
   outline-color: var(--interactive-accent);
 }
-/* Obsidian themes typically style text inputs but leave URL inputs unstyled. */
-.eventzoid-project-form input[type="url"] {
+/* Obsidian themes typically style text inputs but leave URL and phone inputs unstyled. */
+.eventzoid-project-form input:is([type="url"], [type="tel"]) {
   background: var(--background-modifier-form-field);
   border: var(--input-border-width, 1px) solid var(--background-modifier-border);
   border-radius: var(--input-radius);
@@ -4403,7 +4503,7 @@ a.eventzoid-project-link span:first-child {
   height: var(--input-height);
   padding: 4px 10px;
 }
-.eventzoid-project-form input[type="url"]:focus { border-color: var(--background-modifier-border-focus); }
+.eventzoid-project-form input:is([type="url"], [type="tel"]):focus { border-color: var(--background-modifier-border-focus); }
 .eventzoid-project-form textarea { resize: vertical; }
 .eventzoid-project-actions { justify-content: flex-end; flex-wrap: wrap; }
 .eventzoid-project-actions .clickable-icon { margin-inline-end: auto; color: var(--text-error); }

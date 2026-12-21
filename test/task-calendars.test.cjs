@@ -390,11 +390,11 @@ test("recurrence cannot be introduced through import, edit or moving a task", as
   }
 });
 
-test("project IDs round trip through planning, completion, recurrence, moving and clearing", async () => {
+test("project and contact IDs round trip through planning, completion, recurrence, moving and clearing", async () => {
   const { store } = fixture({ automaticDates: true });
   const first = await store.create("Studio", TASK_COLORS[0][1]);
   const second = await store.create("Work", TASK_COLORS[1][1]);
-  await store.import(first, [{ ...task, projectId: "music", start: null, end: null }]);
+  await store.import(first, [{ ...task, projectId: "music", contactId: "ada", start: null, end: null }]);
   const current = async () => {
     await store.refresh();
     return store.entries.get(task.id).editableRecord;
@@ -408,5 +408,9 @@ test("project IDs round trip through planning, completion, recurrence, moving an
   assert.equal((await current()).projectId, "code");
   await store.update(task.id, null, value => ({ ...value, projectId: "" }));
   assert.equal((await current()).projectId, undefined);
+  assert.equal((await current()).contactId, "ada");
+  await store.update(task.id, null, value => ({ ...value, projectId: "music", contactId: "" }));
+  assert.equal((await current()).contactId, undefined);
+  assert.equal((await current()).projectId, "music");
   assert.equal(store.entries.get(task.id).history.length, 1);
 });

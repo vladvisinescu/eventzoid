@@ -1631,6 +1631,16 @@ class EventEditor {
       }
       projectChoice.value = this.plugin.projects.find(original?.projectId)?.id ?? "";
     }
+    let contactChoice;
+    if (calendarChoice && this.plugin.savedContacts?.length) {
+      contactChoice = dropdown(form.createEl("label", { text: "Contact" }));
+      contactChoice.createEl("option", { text: "No contact", attr: { value: "" } });
+      for (const contact of this.plugin.contacts.sorted) {
+        const text = contact.title + " · " + this.plugin.contacts.kindOf(contact).label;
+        contactChoice.createEl("option", { text, attr: { value: contact.id } });
+      }
+      contactChoice.value = this.plugin.contacts.find(original?.contactId)?.id ?? "";
+    }
     const { title, startDate, readFields, scheduleToggle } = this.eventFields(form, original ?? draft, {
       allowUnscheduled: isTask && !editingOccurrence, scheduled: event ? !event.taskUnscheduled : !unscheduled,
     });
@@ -1672,6 +1682,7 @@ class EventEditor {
       save.disabled = true;
       try {
         if (projectChoice) fields.projectId = projectChoice.value;
+        if (contactChoice) fields.contactId = contactChoice.value;
         await this.plugin.saveShadow(event, scope, fields, repeat, false, calendarChoice?.value);
         dialog.close();
         // Editing the series from a future occurrence keeps the viewed week in place.
@@ -2042,6 +2053,8 @@ class EventInspector {
     if (editing && active.isConnected) active.focus({ preventScroll: true });
     const project = managed && this.plugin.projects?.find(managed.editableRecord.projectId);
     if (project) this.plugin.projects.shortcut(eventField(fields, "Project"), project);
+    const contact = managed && this.plugin.contacts?.find(managed.editableRecord.contactId);
+    if (contact) this.plugin.contacts.shortcut(eventField(fields, this.plugin.contacts.kindOf(contact).label), contact);
     if (event.tags?.length && event.taskCalendarId) this.plugin.renderTaskTags(eventField(fields, "Tags"), event.tags);
     if (event.series && managed?.history?.length) {
       const history = header.createEl("details", { cls: "eventzoid-completions" });
@@ -2373,6 +2386,7 @@ module.exports = class EventZoidPlugin extends Plugin {
     this.registerView(DAY_VIEW_TYPE, (leaf) => new DayView(leaf, this));
     this.registerView(INBOX_VIEW_TYPE, (leaf) => new InboxView(leaf, this));
     this.projects = new projects.Projects(this, data.projects);
+    this.contacts = new contacts.Contacts(this, data.contacts);
     brainDump.register(this);
     home.register(this);
     await integrations.register(this);
@@ -2515,7 +2529,7 @@ module.exports = class EventZoidPlugin extends Plugin {
 
   async showEventNotes(event, day, leaf, trigger) {
     const view = leaf.view;
-    if (!(view instanceof EventZoidView || view instanceof DayView || view instanceof InboxView || view instanceof projects.ProjectsView || view instanceof home.HomeView)
+    if (!(view instanceof EventZoidView || view instanceof DayView || view instanceof InboxView || view instanceof projects.DirectoryView || view instanceof home.HomeView)
       || !view.contentEl.isConnected) return;
     view.eventInspector ??= new EventInspector(view);
     view.eventInspector.setContext(event, day ?? dateKey(new Date()), trigger);
@@ -2607,6 +2621,7 @@ module.exports = class EventZoidPlugin extends Plugin {
 
   redraw() {
     this.projects?.refresh();
+    this.contacts?.refresh();
     for (const view of this.homeViews?.() ?? []) {
       view.render();
       view.eventInspector?.renderContext();
@@ -3156,6 +3171,7 @@ module.exports = class EventZoidPlugin extends Plugin {
         assistSettings: this.assistSettings,
         savedWorkspaces: this.savedWorkspaces,
         projects: this.savedProjects,
+        contacts: this.savedContacts,
         noteCompletions: this.noteCompletions,
       };
       await update(state);
@@ -3171,6 +3187,7 @@ module.exports = class EventZoidPlugin extends Plugin {
       this.assistSettings = state.assistSettings;
       this.savedWorkspaces = state.savedWorkspaces;
       this.savedProjects = state.projects;
+      this.savedContacts = state.contacts;
       this.noteCompletions = state.noteCompletions;
       this.redraw();
     });
@@ -3499,6 +3516,10 @@ module.exports = class EventZoidPlugin extends Plugin {
       if (!this.projects.find(fields.projectId)) throw new Error("Choose an existing project.");
       record.projectId = fields.projectId;
     }
+    if (fields.contactId) {
+      if (!this.contacts.find(fields.contactId)) throw new Error("Choose an existing contact.");
+      record.contactId = fields.contactId;
+    }
     await this.taskStore.import(calendarId, [record], parentId, placement);
     return this.refreshTaskCalendars();
   }
@@ -3516,6 +3537,10 @@ module.exports = class EventZoidPlugin extends Plugin {
       if (fields.projectId !== undefined) {
         if (fields.projectId && !this.projects.find(fields.projectId)) throw new Error("Choose an existing project.");
         next.projectId = fields.projectId;
+      }
+      if (fields.contactId !== undefined) {
+        if (fields.contactId && !this.contacts.find(fields.contactId)) throw new Error("Choose an existing contact.");
+        next.contactId = fields.contactId;
       }
       return next;
     });

@@ -27,7 +27,10 @@ class TaskOptions {
     this.panel.id = "task-options-" + randomUUID();
     this.panel.hidden = true;
     this.tools = {};
-    for (const [key, label, icon] of [["schedule", "Schedule", "calendar-days"], ["tags", "Tags", "tag"], ["repeat", "Repeat", "repeat"], ["project", "Project", "folder-kanban"], ["calendar", "Task calendar"]]) {
+    for (const [key, label, icon] of [
+      ["schedule", "Schedule", "calendar-days"], ["tags", "Tags", "tag"], ["repeat", "Repeat", "repeat"],
+      ["project", "Project", "folder-kanban"], ["contact", "Contact", "contact"], ["calendar", "Task calendar"],
+    ]) {
       const tool = button(this.bar, label, () => this.open(this.active === key ? null : key), icon);
       tool.title = label;
       tool.setAttribute("aria-controls", this.panel.id);
@@ -58,6 +61,21 @@ class TaskOptions {
     this.tools.project.lastElementChild.setText(project?.title ?? "Project");
     this.tools.project.title = project ? "Project · " + project.title : "Project";
     if (this.active === "project" && this.projectSnapshot !== this.plugin.savedProjects) this.open("project", false);
+    const contactScope = this.composer.list.contactId;
+    const contact = this.plugin.contacts?.find(contactScope ?? this.contactId);
+    if (!contact) this.contactId = undefined;
+    const tool = this.tools.contact;
+    tool.hidden = !this.plugin.savedContacts?.length;
+    tool.disabled = Boolean(saving || contactScope);
+    const kind = contact && this.plugin.contacts.kindOf(contact);
+    tool.title = contact ? kind.label + " · " + contact.title : "Contact";
+    tool.lastElementChild.setText(contact?.title ?? "Contact");
+    const icon = kind?.icon ?? "contact";
+    if (tool.dataset.icon !== icon) {
+      setIcon(tool.children[0], icon);
+      tool.dataset.icon = icon;
+    }
+    if (this.active === "contact" && this.contactSnapshot !== this.plugin.savedContacts) this.open(tool.hidden ? null : "contact", false);
     this.tools.repeat.hidden = Boolean(this.composer.parentId);
     this.tools.repeat.disabled = Boolean(saving);
     this.tools.repeat.lastElementChild.setText(this.repeat?.type === "daily" ? "Daily" : this.repeat ? "Weekly" : "Repeat");
@@ -106,22 +124,27 @@ class TaskOptions {
         if (selected) setIcon(item.createSpan(), "check");
       }
     }
-    if (key === "project") {
-      this.projectSnapshot = this.plugin.savedProjects;
+    if (key === "project" || key === "contact") {
+      const contacts = key === "contact";
+      const field = contacts ? "contactId" : "projectId";
+      if (contacts) this.contactSnapshot = this.plugin.savedContacts;
+      else this.projectSnapshot = this.plugin.savedProjects;
       const choices = this.panel.createDiv("eventzoid-calendar-options");
-      const active = this.plugin.projects.active;
-      for (const project of [null, ...active]) {
-        const item = button(choices, project?.title ?? "No project", () => {
-          this.projectId = project?.id;
+      const active = contacts ? this.plugin.contacts.sorted : this.plugin.projects.active;
+      for (const record of [null, ...active]) {
+        const kind = contacts && record && this.plugin.contacts.kindOf(record);
+        const item = button(choices, record?.title ?? "No " + key, () => {
+          this[field] = record?.id;
           this.open(null);
           this.refresh();
           this.composer.updateControls();
-        });
-        const selected = this.projectId === project?.id;
+        }, kind?.icon);
+        if (kind) item.title = kind.label + " · " + record.title;
+        const selected = this[field] === record?.id;
         item.setAttribute("aria-pressed", String(selected));
         if (selected) setIcon(item.createSpan(), "check");
       }
-      if (!active.length) button(choices, "Open Projects", () => this.plugin.projects.open(), "folder-kanban");
+      if (!contacts && !active.length) button(choices, "Open Projects", () => this.plugin.projects.open(), "folder-kanban");
     }
     if (key === "tags") this.tagInput();
     if (focus && !key) this.composer.input.focus({ preventScroll: true });

@@ -142,7 +142,7 @@ class TaskComposer {
   }
 
   get hasDraft() {
-    return Boolean(this.options.repeat || this.options.startTime || this.options.endTime || this.input.value.trim() || this.description.value || this.options.tags.length || this.options.projectId || this.options.chosenDate !== undefined);
+    return Boolean(this.options.repeat || this.options.startTime || this.options.endTime || this.input.value.trim() || this.description.value || this.options.tags.length || this.options.projectId || this.options.contactId || this.options.chosenDate !== undefined);
   }
 
   get parentId() {
@@ -253,7 +253,8 @@ class TaskComposer {
     const position = this.placement?.position;
     const placement = this.anchor && { anchorId: this.anchor.event.shadowId, position };
     const projectId = this.list.projectId ?? this.options.projectId;
-    const key = JSON.stringify([calendarId, projectId, date, placement, title, description, repeat, this.options.startTime, this.options.endTime]);
+    const contactId = this.list.contactId ?? this.options.contactId;
+    const key = JSON.stringify([calendarId, projectId, contactId, date, placement, title, description, repeat, this.options.startTime, this.options.endTime]);
     if (this.attempt?.key !== key) this.attempt = { key, id: randomUUID() };
     const { id } = this.attempt;
     this.saving = true;
@@ -265,13 +266,14 @@ class TaskComposer {
     this.updateControls();
     try {
       const timing = this.options.taskTiming();
-      await this.plugin.createTask({ title, ...timing, location: "", description, projectId },
+      await this.plugin.createTask({ title, ...timing, location: "", description, projectId, contactId },
         { calendarId, id, placement, repeat: repeat ?? undefined });
       this.options.resetTiming();
       input.value = this.description.value = "";
       this.description.hidden = true;
       this.options.tags = [];
       this.options.projectId = undefined;
+      this.options.contactId = undefined;
       this.options.chosenDate = undefined;
       this.attempt = null;
       if ((position === "after" || position === "first-child") && this.day === day) {
