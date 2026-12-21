@@ -127,10 +127,18 @@ function renderHabitEditor(panel, dialog, store, day, habit, windows, habits, on
         if (save.disabled) return;
         form.hidden = true;
         confirm.hidden = false;
+        const heading = dialog.querySelector(".eventzoid-dialog-heading h3");
+        const title = button === archive ? "Archive habit?" : "Delete habit?";
+        dialog.toggleClass("is-compact", true);
+        heading.setText(title);
+        dialog.setAttribute("aria-label", title);
         renderConfirm(confirm, store, day, habit, done, () => {
           confirm.empty();
           confirm.hidden = true;
           form.hidden = false;
+          dialog.toggleClass("is-compact", false);
+          heading.setText("Edit habit");
+          dialog.setAttribute("aria-label", "Edit habit");
           button.focus();
         });
       });
@@ -284,27 +292,17 @@ function formFooter(form, label, write, done, { cancel = done, destructive = fal
   return { footer, save, cancel: cancelButton };
 }
 
-function showTimeWindows(panel, dialog, store) {
-  const details = panel.createEl("details", { cls: "eventzoid-time-windows" });
-  const summary = details.createEl("summary", { text: "Time windows" });
-  const content = details.createDiv();
-  let loading;
-  details.addEventListener("toggle", () => {
-    if (!details.open || loading) return;
-    content.empty();
-    loading = store.getWindows().then((windows) => {
-      if (!dialog.open) return;
-      renderTimeWindows(content, store, windows, () => {
-        details.open = false;
-        loading = null;
-        content.empty();
-        summary.focus();
-      });
-    }).catch((error) => {
-      if (dialog.open) content.createDiv({ cls: "eventzoid-save-status", text: error.message || "Could not read the time windows." });
-      loading = null;
-    });
-  });
+async function showTimeWindows(panel, dialog, store) {
+  panel.empty();
+  try {
+    const windows = await store.getWindows();
+    if (!dialog.open) return;
+    renderTimeWindows(panel, store, windows, () => dialog.close());
+    return true;
+  } catch (error) {
+    if (dialog.open) panel.createDiv({ cls: "eventzoid-save-status", text: error.message || "Could not read the time windows." });
+    return false;
+  }
 }
 
 async function renderHabits(panel, dialog, store, day, focus = null) {
@@ -320,7 +318,7 @@ async function renderHabits(panel, dialog, store, day, focus = null) {
   }
   if (!dialog.open) return false;
   panel.empty();
-  const toolbar = panel.createDiv("eventzoid-habit-list-toolbar");
+  const { actions: toolbar } = dialogs.footer(panel, dialog, "Done");
   const add = toolbar.createEl("button", { text: "Add habit", cls: "eventzoid-cta", attr: { type: "button" } });
   const status = panel.createDiv({ cls: "eventzoid-save-status", attr: { role: "alert" } });
   const returnToList = (id = "") => renderHabits(panel, dialog, store, day, id);
@@ -363,6 +361,7 @@ async function renderHabits(panel, dialog, store, day, focus = null) {
         button.addEventListener("click", () => {
           editorRequest++;
           panel.empty();
+          panel.createEl("h4", { cls: "eventzoid-habit-pane-heading", text: button === archive ? "Archive habit?" : "Delete habit?" });
           renderConfirm(panel, store, day, habit, () => returnToList(), () => returnToList(habit.id));
         });
       }
@@ -371,25 +370,33 @@ async function renderHabits(panel, dialog, store, day, focus = null) {
   } else {
     panel.createEl("p", { cls: "eventzoid-muted", text: "No habits yet." });
   }
+  panel.append(toolbar);
   if (focus !== null && !panel.closest("[hidden]")) focusTarget.focus();
   return true;
 }
 
-function renderHoursSettings(dialog, plugin, day, initial = "general") {
+function renderHoursSettings(dialog, plugin, day, initial = "schedule") {
   dialog.addClass("eventzoid-hours-dialog");
   const id = "eventzoid-hours-" + randomUUID();
-  const nav = dialog.createDiv({ cls: "eventzoid-hours-tabs", attr: { role: "tablist", "aria-label": "Schedule settings" } });
+  const nav = dialog.createDiv({ cls: "eventzoid-hours-tabs", attr: { role: "tablist", "aria-label": "Calendar settings" } });
   const panels = dialog.createDiv("eventzoid-hours-panels");
-  const tabs = [["general", "General"], ["habits", "Habits"]].map(([key, text]) => {
+  const tabs = [["display", "Display"], ["schedule", "Schedule"], ["windows", "Time windows"], ["habits", "Habits"]].map(([key, text]) => {
     const tabId = id + "-" + key;
     const button = nav.createEl("button", { text, attr: { type: "button", role: "tab", id: tabId, "aria-controls": tabId + "-panel" } });
     const panel = panels.createDiv({ attr: { role: "tabpanel", id: tabId + "-panel", "aria-labelledby": tabId } });
     return { key, button, panel };
   });
-  renderWorkHours(tabs[0].panel, dialog, plugin);
-  showTimeWindows(tabs[0].panel, dialog, plugin.habits);
-  plugin.renderHabitPlacement(tabs[1].panel);
-  const habitList = tabs[1].panel.createDiv();
+  const [display, schedule, windows, habits] = tabs.map(tab => tab.panel);
+  display.createEl("p", { cls: "eventzoid-muted", text: "Display changes save immediately." });
+  plugin.renderHabitPlacement(display);
+  const pastRow = display.createEl("label", { cls: "eventzoid-calendar-choice" });
+  const past = pastRow.createEl("input", { attr: { type: "checkbox" } });
+  pastRow.createSpan({ text: "Dim past events" });
+  plugin.bindCalendarPreference(past, "checked", "dimPastWeekEvents");
+  dialogs.footer(display, dialog, "Done");
+  renderWorkHours(schedule, dialog, plugin);
+  let windowLoad;
+  const habitList = habits.createDiv();
   let habitLoad;
   const select = (index) => {
     tabs.forEach(({ button, panel }, i) => {
@@ -397,6 +404,11 @@ function renderHoursSettings(dialog, plugin, day, initial = "general") {
       button.tabIndex = i === index ? 0 : -1;
       panel.hidden = i !== index;
     });
+    if (tabs[index].key === "windows" && !windowLoad) {
+      windowLoad = showTimeWindows(windows, dialog, plugin.habits).then((loaded) => {
+        if (!loaded) windowLoad = null;
+      });
+    }
     if (tabs[index].key === "habits" && !habitLoad) {
       habitLoad = renderHabits(habitList, dialog, plugin.habits, day).then((loaded) => {
         if (!loaded) habitLoad = null;
@@ -408,13 +420,13 @@ function renderHoursSettings(dialog, plugin, day, initial = "general") {
     button.addEventListener("keydown", (event) => {
       const key = event.key;
       if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
-      const next = key === "Home" ? 0 : key === "End" ? tabs.length - 1 : (index + 1) % tabs.length;
+      const next = key === "Home" ? 0 : key === "End" ? tabs.length - 1 : (index + (key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
       event.preventDefault();
       select(next);
       tabs[next].button.focus();
     });
   });
-  select(initial === "habits" ? 1 : 0);
+  select(tabs.findIndex(tab => tab.key === initial));
 }
 
 module.exports = { routineWeekdayInputs, dropdown, renderHabitEditor, renderHoursSettings };

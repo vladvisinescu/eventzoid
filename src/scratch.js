@@ -401,21 +401,13 @@ class ScratchView extends MarkdownView {
     if (this.trashDialog?.open) return;
     const path = file.path;
     const title = file.extension === "canvas" ? "Move canvas to Trash?" : "Move memo to Trash?";
-    const modal = this.contentEl.createEl("dialog", { cls: "eventzoid-dialog", attr: { "aria-label": title } });
+    const modal = dialogs.create(this.contentEl, title);
+    modal.addClass("is-compact");
     this.trashDialog = modal;
-    const header = modal.createDiv("eventzoid-dialog-heading");
-    header.createEl("h3", { text: title });
-    const close = header.createEl("button", {
-      cls: "eventzoid-icon-button", attr: { type: "button", "aria-label": "Close", title: "Close" },
-    });
-    setIcon(close, "x");
-    close.addEventListener("click", () => modal.close());
     modal.createEl("p", { text: file.name });
     const status = modal.createDiv({ cls: "eventzoid-save-status", attr: { role: "alert" } });
-    const footer = modal.createDiv("eventzoid-dialog-actions eventzoid-routine-actions");
-    const cancel = footer.createEl("button", { text: "Cancel", attr: { type: "button" } });
+    const { actions: footer, cancel } = dialogs.footer(modal, modal);
     const move = footer.createEl("button", { text: "Move to Trash", cls: "mod-warning", attr: { type: "button" } });
-    cancel.addEventListener("click", () => modal.close());
     const { vault } = this.app;
     const stillCurrent = () => file.path === path && isScratchFile(file) && vault.getFileByPath(path) === file;
     move.addEventListener("click", async () => {
@@ -438,15 +430,8 @@ class ScratchView extends MarkdownView {
         move.disabled = false;
       }
     });
-    modal.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      modal.close();
-    }, true);
     modal.addEventListener("close", () => {
       if (this.trashDialog === modal) this.trashDialog = null;
-      modal.remove();
     });
     modal.showModal();
     cancel.focus();

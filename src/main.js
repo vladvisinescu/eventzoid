@@ -15,7 +15,7 @@ const { Weather, readWeatherLocation, WEATHER_SOURCE } = weather;
 const { DayView, DAY_VIEW_TYPE, TYPE_PROPERTY } = day;
 const { InboxView, INBOX_VIEW_TYPE } = inbox;
 const { dropdown, renderHoursSettings } = hours;
-const { createPickerField, dismissPicker } = pickers;
+const { createPickerField } = pickers;
 const { RoutineStore, routineMinute, windowHours } = habits;
 const { ASSIST_FIELDS, LlamaClient, readAssistSettings, readWeekNotes } = assist;
 
@@ -76,32 +76,15 @@ function inputField(parent, labelText, type, value) {
   return field;
 }
 
-function createDialog(parent, title, mayClose = () => true) {
-  const dialog = parent.createEl("dialog", { cls: "eventzoid-dialog", attr: { "aria-label": title } });
-  const heading = dialog.createDiv("eventzoid-dialog-heading");
-  heading.createEl("h3", { text: title });
-  const close = heading.createEl("button", {
-    cls: "eventzoid-icon-button", attr: { type: "button", "aria-label": "Close", title: "Close" },
-  });
-  setIcon(close, "x");
-  close.addEventListener("click", () => { if (mayClose()) dialog.close(); });
-  dialog.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (dismissPicker(dialog.ownerDocument)) return;
-    if (mayClose()) dialog.close();
-  }, true);
-  dialog.addEventListener("close", () => dialog.remove());
-  return dialog;
-}
-
 class EventZoidView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
     this.calendarDay = new Date();
-    this.week = mondayOf(this.calendarDay);
+    this.week = mondayOf(this.calendarDay); // First visible date, including the optional context day.
+    this.fiveDay = false;
+    this.showYesterday = false;
+    this.browseFrom = null;
     this.events = [];
     this.timedEventCards = new Map();
     this.weekRoutines = [];
@@ -130,10 +113,19 @@ class EventZoidView extends ItemView {
     this.heading = period.createEl("h2", { attr: { id: headingId, "aria-live": "polite" } });
     this.weekLabel = period.createSpan("eventzoid-week-number");
     const controls = toolbar.createDiv("eventzoid-controls");
-    this.iconButton(controls, "Previous week", "chevron-left", () => this.go(addDays(this.calendarDay, -7)));
+    this.previous = this.iconButton(controls, "Previous week", "chevron-left", () => this.page(-1));
     controls.createEl("button", { text: "Today", attr: { type: "button" } })
-      .addEventListener("click", () => this.go(new Date()));
-    this.iconButton(controls, "Next week", "chevron-right", () => this.go(addDays(this.calendarDay, 7)));
+      .addEventListener("click", () => this.navigate(new Date(), { browseFrom: null }));
+    this.next = this.iconButton(controls, "Next week", "chevron-right", () => this.page(1));
+    this.modeToggle = controls.createEl("button", { text: "5 days", attr: {
+      type: "button", "aria-label": "5 day view", title: "5 day view", "aria-pressed": "false",
+    } });
+    this.modeToggle.addEventListener("click", () => this.navigate(this.fiveDay ? this.anchor : new Date(),
+      { fiveDay: !this.fiveDay, browseFrom: null }));
+    this.yesterdayToggle = controls.createEl("button", { text: "Yesterday", attr: {
+      type: "button", "aria-label": "Show yesterday", title: "Show yesterday", "aria-pressed": "false",
+    } });
+    this.yesterdayToggle.addEventListener("click", () => this.navigate(this.anchor, { showYesterday: !this.showYesterday }));
 
     const actions = toolbar.createDiv("eventzoid-controls eventzoid-actions");
     const addEvent = actions.createEl("button", {
@@ -145,63 +137,35 @@ class EventZoidView extends ItemView {
     const calendars = this.iconButton(actions, "Calendars", "list-filter", () => this.openCalendars());
     calendars.createSpan({ cls: "eventzoid-calendars-label", text: "Calendars" });
     this.accountButton = this.iconButton(actions, "Google Calendar", "cloud", () => this.openAccount());
-    this.iconButton(actions, "Find an event this week", "search", () => this.openSearch());
+    this.searchButton = this.iconButton(actions, "Find an event this week", "search", () => this.openSearch());
     this.addAssist(actions);
     this.privateCalendarsButton = this.iconButton(actions, "Show private calendars", "eye-off", () => {
       this.plugin.showPrivateTaskCalendars = !this.plugin.showPrivateTaskCalendars;
       this.plugin.redraw();
     });
     this.iconButton(actions, "Weather location", "cloud-sun", () => this.openWeatherLocation());
-    this.iconButton(actions, "Work hours", "settings-2", () => this.openSchedule());
+    this.iconButton(actions, "Calendar settings", "settings-2", () => this.openSchedule());
 
     this.scroller = calendarPane.createDiv({
       cls: "eventzoid-scroll",
       attr: {
         tabindex: "0", role: "region", "aria-labelledby": headingId,
-        "aria-description": "Week time grid. Double-click an empty slot to create a task event. Drag a timed event onto the grid or drag an all-day event from Day to a date heading.",
+        "aria-description": "Calendar time grid. Double-click an empty slot to create a task event. Drag a timed event onto the grid or drag an all-day event from Day to a date heading.",
       },
     });
     const table = this.scroller.createDiv("eventzoid-table");
     const head = table.createDiv("eventzoid-head");
     this.headers = head.createDiv("eventzoid-row eventzoid-header");
     this.headers.createDiv("eventzoid-corner");
-    this.dateLabels = DAYS.map((_, index) => {
-      const header = this.headers.createDiv("eventzoid-date");
-      this.registerRescheduleDrop(header, index, true);
-      return header;
-    });
     this.loadRow = head.createDiv("eventzoid-row eventzoid-load-row");
     this.loadRow.createSpan({ text: "Planned" });
-    this.loads = DAYS.map(() => this.loadRow.createSpan());
     this.habitRow = head.createDiv("eventzoid-row eventzoid-week-habits");
 
     this.body = table.createDiv("eventzoid-row eventzoid-body");
     this.clockLine = this.body.createDiv("eventzoid-clock-line");
     this.times = this.body.createDiv("eventzoid-times");
-    this.columns = DAYS.map((_, index) => {
-      const column = this.body.createDiv("eventzoid-day");
-      column.createDiv({ cls: "eventzoid-band", attr: { "aria-hidden": "true" } });
-      const timed = column.createDiv({
-        cls: "eventzoid-timed", attr: { title: "Double-click an empty time to create a task event." },
-      });
-      this.registerRescheduleDrop(timed, index, false);
-      timed.addEventListener("dblclick", (event) => {
-        if (event.target !== timed) return;
-        const { top, height } = timed.getBoundingClientRect();
-        if (!height) return;
-        const { from, to } = this.timeRange;
-        // A rendered slot boundary can fall up to half a pixel below the reported click.
-        const minute = from + (event.clientY - top + 0.5) / height * (to - from);
-        const slot = Math.max(from, Math.floor(Math.min(to - 1, minute) / 15) * 15);
-        const start = startOfDay(addDays(this.week, index));
-        start.setMinutes(slot);
-        this.plugin.eventEditorFor(this).editEvent(null, "series", {
-          start: dateKey(start) + "T" + clock(start.getTime()),
-        });
-      });
-      const now = column.createDiv({ cls: "eventzoid-now", attr: { "aria-hidden": "true" } });
-      return { column, timed, now };
-    });
+    this.table = table;
+    this.buildColumns();
     this.eventLinks = new eventLinksPrototype.EventLinksPrototype(this.contentEl, this.body);
 
     this.render();
@@ -225,7 +189,46 @@ class EventZoidView extends ItemView {
       if (this.assistPopover?.matches(":popover-open")) this.positionAssist();
     });
     this.gridObserver.observe(this.body);
-    this.minuteTimer = win.setInterval(() => this.updateToday(), 30000);
+    this.minuteTimer = win.setInterval(() => this.tick(), 30000);
+  }
+
+  buildColumns() {
+    // Keep the grid body, resize observer and event links alive when the column count changes.
+    for (const header of this.dateLabels ?? []) header.remove();
+    for (const load of this.loads ?? []) load.remove();
+    for (const { column } of this.columns ?? []) column?.remove();
+    const dates = this.visibleDates();
+    this.table.style.setProperty("--eventzoid-days", String(dates.length));
+    this.dateLabels = dates.map((_, index) => {
+      const header = this.headers.createDiv("eventzoid-date");
+      this.registerRescheduleDrop(header, index, true);
+      return header;
+    });
+    this.loads = dates.map(() => this.loadRow.createSpan());
+    this.columns = dates.map((_, index) => {
+      const column = this.body.createDiv("eventzoid-day");
+      column.createDiv({ cls: "eventzoid-band", attr: { "aria-hidden": "true" } });
+      const timed = column.createDiv({
+        cls: "eventzoid-timed", attr: { title: "Double-click an empty time to create a task event." },
+      });
+      this.registerRescheduleDrop(timed, index, false);
+      timed.addEventListener("dblclick", (event) => {
+        if (event.target !== timed) return;
+        const { top, height } = timed.getBoundingClientRect();
+        if (!height) return;
+        const { from, to } = this.timeRange;
+        // A rendered slot boundary can fall up to half a pixel below the reported click.
+        const minute = from + (event.clientY - top + 0.5) / height * (to - from);
+        const slot = Math.max(from, Math.floor(Math.min(to - 1, minute) / 15) * 15);
+        const start = startOfDay(addDays(this.week, index));
+        start.setMinutes(slot);
+        this.plugin.eventEditorFor(this).editEvent(null, "series", {
+          start: dateKey(start) + "T" + clock(start.getTime()),
+        });
+      });
+      const now = column.createDiv({ cls: "eventzoid-now", attr: { "aria-hidden": "true" } });
+      return { column, timed, now };
+    });
   }
 
   async onClose() {
@@ -254,38 +257,83 @@ class EventZoidView extends ItemView {
     return button;
   }
 
+  get dayCount() { return this.fiveDay ? (this.showYesterday ? 6 : 5) : 7; }
+
+  get anchor() { return addDays(this.week, this.fiveDay && this.showYesterday ? 1 : 0); }
+
+  visibleDates() {
+    return Array.from({ length: this.dayCount }, (_, i) => addDays(this.week, i));
+  }
+
+  includesDay(day) {
+    const index = civilIndex(day) - civilIndex(this.week);
+    return index >= 0 && index < this.dayCount;
+  }
+
   getState() {
-    return { ...super.getState(), day: dateKey(this.calendarDay) };
+    return { ...super.getState(), day: dateKey(this.calendarDay), fiveDay: this.fiveDay,
+      showYesterday: this.showYesterday, browseFrom: this.browseFrom };
   }
 
   async setState(state, result) {
     await super.setState(state, result);
-    const day = civilDate(state.day);
-    if (!day || sameDay(day, this.calendarDay)) return;
-    this.calendarDay = day;
-    const week = mondayOf(day);
-    if (sameDay(week, this.week)) return;
+    this.applyRange(state);
+  }
+
+  applyRange(state, today = new Date()) {
+    const count = this.dayCount;
+    this.fiveDay = state.fiveDay === true;
+    this.showYesterday = state.showYesterday === true;
+    // A null anchor follows the local date, including after restoring a saved workspace.
+    const manual = this.fiveDay && civilDate(state.browseFrom);
+    this.browseFrom = manual ? dateKey(manual) : null;
+    const day = civilDate(state.day) ?? today;
+    const first = this.fiveDay ? addDays(manual || today, this.showYesterday ? -1 : 0) : mondayOf(day);
+    const changed = count !== this.dayCount || !sameDay(first, this.week);
+    this.week = first;
+    this.calendarDay = this.includesDay(day) ? day : this.anchor;
+    if (!changed || !this.table) return;
     this.eventInspector?.hide(false);
+    this.clearDropSlotPreview();
+    if (count !== this.dayCount) this.buildColumns();
     this.googleGroups = [];
     this.weekRoutines = [];
     this.zohoEvents = [];
-    this.week = week;
     this.render();
+    this.refreshSearchResults?.();
     this.reloadRoutines();
     this.reloadGoogle();
     this.reloadZoho();
     this.reloadWeather();
   }
 
-  async go(day) {
-    if (!day || sameDay(day, this.calendarDay)) return;
+  async navigate(day, options = {}) {
     const state = this.leaf.getViewState();
-    await this.leaf.setViewState({ ...state, state: { ...state.state, day: dateKey(day) } });
+    await this.leaf.setViewState({ ...state, state: { ...this.getState(), day: dateKey(day), ...options } });
     this.app.workspace.requestSaveLayout();
   }
 
+  page(direction) {
+    if (!this.fiveDay) return this.navigate(addDays(this.calendarDay, direction * 7));
+    const day = addDays(this.anchor, direction * 5);
+    return this.navigate(day, { browseFrom: dateKey(day) });
+  }
+
+  async go(day) {
+    if (!day || sameDay(day, this.calendarDay)) return;
+    // Opening a date or event in the current range must not move the grid or pause following.
+    return this.navigate(day, this.fiveDay && !this.includesDay(day) ? { browseFrom: dateKey(day) } : {});
+  }
+
+  tick(today = new Date()) {
+    if (this.fiveDay && !this.browseFrom && !sameDay(today, this.anchor)) {
+      this.applyRange({ ...this.getState(), day: dateKey(today) }, today);
+      this.app.workspace.requestSaveLayout();
+    } else this.updateToday(today);
+  }
+
   routineDays() {
-    return DAYS.map((_, index) => dateKey(addDays(this.week, index)));
+    return this.visibleDates().map(dateKey);
   }
 
   async reloadRoutines() {
@@ -307,7 +355,7 @@ class EventZoidView extends ItemView {
 
   reloadZoho() {
     const start = startOfDay(this.week);
-    return this.plugin.loadZoho?.(this, start, addDays(start, 7), () => {
+    return this.plugin.loadZoho?.(this, start, addDays(start, this.dayCount), () => {
       this.render();
       this.refreshSearchResults?.();
     });
@@ -330,7 +378,7 @@ class EventZoidView extends ItemView {
     }
     try {
       const first = startOfDay(this.week);
-      const after = startOfDay(addDays(this.week, 7));
+      const after = startOfDay(addDays(this.week, this.dayCount));
       const calendars = await google.listCalendars();
       if (id !== this.fetchId) return;
       this.googleCalendars = calendars;
@@ -339,6 +387,7 @@ class EventZoidView extends ItemView {
       this.googleGroups = groups;
       this.render();
       this.eventInspector?.refreshGoogleEvent(groups);
+      this.refreshSearchResults?.();
     } catch (error) {
       if (id !== this.fetchId) return;
       this.googleLoadError = error.message || "Google Calendar is temporarily unavailable.";
@@ -456,7 +505,8 @@ class EventZoidView extends ItemView {
     const shadeTo = Math.min(to, minutesOfDay(end, true));
     this.body.style.setProperty("--eventzoid-start", ((shadeFrom - from) * 100 / duration) + "%");
     this.body.style.setProperty("--eventzoid-duration", (Math.max(0, shadeTo - shadeFrom) * 100 / duration) + "%");
-    for (const [index, { column }] of this.columns.entries()) column.toggleClass("is-workday", days.includes(index));
+    for (const [index, { column }] of this.columns.entries()) column.toggleClass("is-workday",
+      days.includes((addDays(this.week, index).getDay() + 6) % 7));
   }
 
   updateToday(today = new Date()) {
@@ -467,7 +517,7 @@ class EventZoidView extends ItemView {
     const minute = clockMinutes(today);
     const inRange = minute >= from && minute < to;
     if (this.clockLine) {
-      this.clockLine.hidden = !inRange || !sameDay(mondayOf(today), this.week);
+      this.clockLine.hidden = !inRange || !this.includesDay(today);
       this.clockLine.style.top = "calc(9px + (100% - 9px) * " + ((minute - from) / (to - from)) + ")";
       this.clockLine.setText(clock(time));
     }
@@ -502,14 +552,25 @@ class EventZoidView extends ItemView {
       this.privateCalendarsButton?.setAttribute("aria-pressed", showPrivate);
       if (this.privateCalendarsButton) setIcon(this.privateCalendarsButton, showPrivate === "true" ? "eye" : "eye-off");
     }
-    const dates = DAYS.map((_, index) => addDays(this.week, index));
+    const dates = this.visibleDates();
     const first = dates[0];
-    const last = dates[6];
+    const last = dates.at(-1);
     const period = first.getMonth() === last.getMonth()
       ? monthFormat.format(first) + " " + first.getFullYear()
       : dateFormat.formatRange(first, last) + " " + last.getFullYear();
-    this.heading.setText(period);
-    this.weekLabel.setText("Week " + isoWeek(first));
+    const range = first.getFullYear() === last.getFullYear() ? dateFormat : assistDateFormat;
+    this.heading.setText(this.fiveDay ? range.formatRange(first, last) : period);
+    this.weekLabel.setText(this.fiveDay ? "" : "Week " + isoWeek(first));
+    this.modeToggle.setAttribute("aria-pressed", String(this.fiveDay));
+    this.yesterdayToggle.hidden = !this.fiveDay;
+    this.yesterdayToggle.setAttribute("aria-pressed", String(this.showYesterday));
+    for (const [button, label] of [[this.previous, "Previous"], [this.next, "Next"]]) {
+      button.title = label + (this.fiveDay ? " five days" : " week");
+      button.setAttribute("aria-label", button.title);
+    }
+    this.searchButton.title = this.fiveDay ? "Find an event in view" : "Find an event this week";
+    this.searchButton.setAttribute("aria-label", this.searchButton.title);
+    this.summaryButton.setText(this.fiveDay ? "Sum range" : "Sum week");
 
     const days = dates.map(dateKey);
     const start = startOfDay(first).getTime();
@@ -586,7 +647,7 @@ class EventZoidView extends ItemView {
 
   openDialog(title) {
     this.dialog?.close();
-    const dialog = createDialog(this.contentEl, title);
+    const dialog = dialogs.create(this.contentEl, title);
     this.dialog = dialog;
     dialog.addEventListener("close", () => {
       if (this.dialog === dialog) this.dialog = null;
@@ -622,7 +683,7 @@ class EventZoidView extends ItemView {
     const refresh = this.iconButton(modelRow, "Refresh model list", "refresh-cw", () => loadModels(picker.value));
     const status = popover.createEl("p", { cls: "eventzoid-muted", attr: { role: "status" } });
     const buttons = popover.createDiv("eventzoid-assist-actions");
-    const summarize = buttons.createEl("button", { text: "Sum week", cls: "eventzoid-cta", attr: { type: "button" } });
+    const summarize = this.summaryButton = buttons.createEl("button", { text: "Sum week", cls: "eventzoid-cta", attr: { type: "button" } });
     for (const text of ["Action 2", "Action 3"]) {
       buttons.createEl("button", { text, attr: { type: "button", title: "Coming soon" } }).disabled = true;
     }
@@ -695,7 +756,7 @@ class EventZoidView extends ItemView {
         }
       });
     }
-    const save = form.createEl("button", { text: "Save model settings", cls: "eventzoid-cta", attr: { type: "submit" } });
+    const save = dialogs.submit(form, dialog, "Save model settings");
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       save.disabled = true;
@@ -727,20 +788,21 @@ class EventZoidView extends ItemView {
     const controller = new AbortController();
     this.assistSummary = controller;
     const first = startOfDay(this.week);
-    const after = startOfDay(addDays(this.week, 7));
-    const range = assistDateFormat.formatRange(first, addDays(this.week, 6));
-    const dialog = this.openDialog("Week summary");
+    const after = startOfDay(addDays(this.week, this.dayCount));
+    const range = assistDateFormat.formatRange(first, addDays(this.week, this.dayCount - 1));
+    const dialog = this.openDialog(this.fiveDay ? "Range summary" : "Week summary");
     dialog.addClass("eventzoid-summary-dialog");
     dialog.createEl("p", { cls: "eventzoid-muted", text: range });
-    const status = dialog.createEl("p", { text: "Reading the week’s notes…", attr: { role: "status" } });
+    const status = dialog.createEl("p", { text: "Reading notes…", attr: { role: "status" } });
     const output = dialog.createEl("pre", { cls: "eventzoid-summary-text" });
     output.hidden = true;
+    dialogs.footer(dialog, dialog, "Close");
     dialog.addEventListener("close", () => controller.abort());
     dialog.showModal();
     try {
       if (model !== this.plugin.assistModel) await this.plugin.saveAssistModel(model);
       const notes = await readWeekNotes(this.app.vault, first.getTime(), after.getTime(), controller.signal);
-      if (!notes.length) { status.setText("No written notes were created during this week."); return; }
+      if (!notes.length) { status.setText("No written notes were created in this range."); return; }
       status.setText("Summarizing " + notes.length + (notes.length === 1 ? " note…" : " notes…"));
       const summary = await this.plugin.llama.summarizeWeek(model, notes, range, controller.signal,
         (message) => status.setText(message), this.plugin.assistSettingsFor(model));
@@ -749,19 +811,20 @@ class EventZoidView extends ItemView {
       output.setText(summary);
       output.hidden = false;
     } catch (error) {
-      if (!controller.signal.aborted) status.setText(error.message || "Could not summarize the week.");
+      if (!controller.signal.aborted) status.setText(error.message || "Could not summarize these dates.");
     } finally {
       if (this.assistSummary === controller) this.assistSummary = null;
     }
   }
 
   openSearch() {
-    const dialog = this.openDialog("Find an event this week");
+    const dialog = this.openDialog(this.fiveDay ? "Find an event in view" : "Find an event this week");
     const input = dialog.createEl("input", {
       cls: "eventzoid-search-input",
       attr: { type: "search", "aria-label": "Event title or location", placeholder: "Event title or location" },
     });
     const results = dialog.createDiv("eventzoid-search-results");
+    dialogs.footer(dialog, dialog, "Close");
     const render = () => {
       results.empty();
       const query = input.value.trim().toLocaleLowerCase();
@@ -947,7 +1010,7 @@ class EventZoidView extends ItemView {
     const preferred = calendars.find((calendar) => calendar.id === this.plugin.lastGoogleCalendar)
       ?? rows.find(({ calendar }) => googleCalendarVisible(calendar, this.plugin.googleVisibility))?.calendar;
     if (preferred) picker.value = preferred.id;
-    const visibility = form.createDiv({ cls: "eventzoid-muted", text: "This calendar is hidden in EventZoid’s week view." });
+    const visibility = form.createDiv({ cls: "eventzoid-muted", text: "This calendar is hidden in EventZoid." });
     const updateVisibility = () => {
       const calendar = calendars.find(({ id }) => id === picker.value);
       visibility.hidden = !calendar || googleCalendarVisible(calendar, this.plugin.googleVisibility);
@@ -957,7 +1020,7 @@ class EventZoidView extends ItemView {
     const { startDate, readFields } = this.plugin.eventEditorFor(this).eventFields(form);
     const repeats = this.plugin.eventEditorFor(this).repeatFields(form, null, startDate, true);
     const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
-    const save = form.createEl("button", { text: "Create Google event", cls: "eventzoid-cta", attr: { type: "submit" } });
+    const save = dialogs.submit(form, dialog, "Create Google event");
     let submission;
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -978,9 +1041,9 @@ class EventZoidView extends ItemView {
         this.plugin.lastGoogleCalendar = calendarId;
         dialog.close();
         const date = new Date(fields.startMs);
-        const sameWeek = sameDay(mondayOf(date), this.week);
+        const inView = this.includesDay(date);
         await this.go(date);
-        if (sameWeek) this.reloadGoogle();
+        if (inView) this.reloadGoogle();
         for (const view of this.plugin.dayViews()) view.reloadGoogle();
         new Notice("Google event created.");
       } catch (error) {
@@ -999,8 +1062,9 @@ class EventZoidView extends ItemView {
   renderGooglePermissions(dialog, panel, onAuthorized) {
     const connection = this.plugin.google;
     panel.createEl("p", { text: "Continue with the same Google account to enable writing to calendars you can edit." });
-    const button = panel.createEl("button", { text: "Continue to Google", cls: "eventzoid-cta", attr: { type: "button" } });
     const status = panel.createDiv({ cls: "eventzoid-form-status", attr: { role: "status" } });
+    const { actions } = dialogs.footer(panel, dialog);
+    const button = actions.createEl("button", { text: "Continue to Google", cls: "eventzoid-cta", attr: { type: "button" } });
     let authorizing = false;
     dialog.addEventListener("close", () => { if (authorizing) connection.cancelSignIn(); });
     button.addEventListener("click", async () => {
@@ -1025,26 +1089,29 @@ class EventZoidView extends ItemView {
 
   async openCalendars() {
     const dialog = this.openDialog("Calendars");
-    const local = dialog.createDiv({ cls: "eventzoid-calendar-list", attr: { role: "group", "aria-label": "Week display" } });
-    this.plugin.renderHabitPlacement(local);
-
-    const pastRow = local.createEl("label", { cls: "eventzoid-calendar-choice" });
-    const past = pastRow.createEl("input", { attr: { type: "checkbox" } });
-    pastRow.createSpan({ text: "Dim past events" });
-    this.plugin.bindCalendarPreference(past, "checked", "dimPastWeekEvents");
-    this.renderTaskCalendars(dialog);
-    dialog.createEl("button", { text: this.plugin.zoho.account() ? "Zoho calendars" : "Connect Zoho Calendar", cls: "eventzoid-cta" })
-      .addEventListener("click", () => { dialog.close(); this.plugin.openZoho(); });
+    dialog.addClass("eventzoid-sources");
+    const tasks = dialog.createEl("section");
+    this.renderTaskCalendars(tasks);
+    const zoho = dialog.createEl("section", { cls: "eventzoid-provider" });
+    zoho.createEl("h4", { text: "Zoho Calendar" });
+    const manage = zoho.createEl("button", { text: this.plugin.zoho.account() ? "Manage calendars" : "Connect Zoho",
+      attr: { type: "button" } });
+    manage.addEventListener("click", () => { dialog.close(); this.plugin.openZoho(); });
+    const google = dialog.createEl("section");
+    google.createEl("h4", { text: "Google Calendar" });
     const connection = this.plugin.google;
     if (!connection.connected()) {
-      dialog.createEl("p", { text: "Connect Google Calendar to choose which calendars to show." });
-      dialog.createEl("button", { text: "Connect Google Calendar", cls: "eventzoid-cta", attr: { type: "button" } })
+      google.createEl("p", { text: "Connect Google Calendar to choose which calendars to show." });
+      dialogs.footer(dialog, dialog, "Close").actions.createEl("button", { text: "Connect Google Calendar", cls: "eventzoid-cta", attr: { type: "button" } })
         .addEventListener("click", () => this.openAccount());
       dialog.showModal();
       return;
     }
 
-    const status = dialog.createDiv({ cls: "eventzoid-form-status", attr: { role: "status" } });
+    const status = google.createDiv({ cls: "eventzoid-form-status", attr: { role: "status" } });
+    const form = google.createEl("form");
+    const list = form.createDiv({ cls: "eventzoid-calendar-list", attr: { role: "group", "aria-label": "Visible Google calendars" } });
+    const { actions } = dialogs.footer(form, dialog, "Close");
     dialog.showModal();
     try {
       if (!this.googleCalendars) status.setText("Loading calendars…");
@@ -1055,8 +1122,6 @@ class EventZoidView extends ItemView {
         return;
       }
       status.empty();
-      const form = dialog.createEl("form");
-      const list = form.createDiv({ cls: "eventzoid-calendar-list", attr: { role: "group", "aria-label": "Visible Google calendars" } });
       const rows = calendars.map((calendar) => ({ calendar, ...googleCalendarDisplay(calendar) }));
       rows.sort((a, b) => Number(Boolean(b.calendar.primary)) - Number(Boolean(a.calendar.primary)) || a.label.localeCompare(b.label));
       const choices = rows.map(({ calendar, label, color }) => {
@@ -1069,24 +1134,38 @@ class EventZoidView extends ItemView {
         row.createSpan({ text: label });
         return { id: calendar.id, checkbox, visible };
       });
-      const actions = form.createDiv("eventzoid-dialog-actions");
-      const save = actions.createEl("button", { text: "Apply", cls: "eventzoid-cta", attr: { type: "submit" } });
+      const undo = actions.createEl("button", { text: "Undo", attr: { type: "button", "aria-label": "Undo Google changes" } });
+      const save = actions.createEl("button", { text: "Apply Google changes", cls: "eventzoid-cta", attr: { type: "submit" } });
+      // These actions open a different dialog. Don't lose pending Google choices on the way there.
+      const exits = [manage, ...tasks.querySelectorAll(".eventzoid-dialog-actions button")];
+      const update = () => {
+        const dirty = choices.some(({ checkbox, visible }) => checkbox.checked !== visible);
+        save.disabled = !dirty;
+        undo.hidden = !dirty;
+        for (const button of exits) button.disabled = dirty;
+        status.setText(dirty ? "Apply your Google changes or undo them before opening another dialog." : "");
+      };
+      undo.addEventListener("click", () => {
+        for (const { checkbox, visible } of choices) checkbox.checked = visible;
+        update();
+        choices[0].checkbox.focus();
+      });
+      list.addEventListener("change", update);
+      update();
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
         if (save.disabled) return;
         const changes = choices.filter(({ checkbox, visible }) => checkbox.checked !== visible);
-        if (!changes.length) {
-          dialog.close();
-          return;
-        }
-        save.disabled = true;
+        undo.disabled = save.disabled = true;
+        for (const { checkbox } of choices) checkbox.disabled = true;
         try {
           await this.plugin.saveGoogleVisibility(Object.fromEntries(changes.map(({ id, checkbox }) => [id, checkbox.checked])));
           dialog.close();
           this.plugin.reloadGoogle();
         } catch {
           status.setText("Could not save your calendar choices.");
-          save.disabled = false;
+          undo.disabled = save.disabled = false;
+          for (const { checkbox } of choices) checkbox.disabled = false;
         }
       });
     } catch (error) {
@@ -1096,6 +1175,7 @@ class EventZoidView extends ItemView {
 
   renderTaskCalendars(dialog) {
     dialog.createEl("h4", { text: "Task calendars" });
+    dialog.createEl("p", { cls: "eventzoid-muted", text: "Visibility, colour and privacy changes save immediately." });
     const list = dialog.createDiv({ cls: "eventzoid-calendar-list", attr: { role: "group", "aria-label": "Task calendars" } });
     for (const calendar of this.plugin.taskStore.calendars) {
       const { id, name, color, isPrivate } = calendar;
@@ -1153,7 +1233,7 @@ class EventZoidView extends ItemView {
         this.app.workspace.openLinkText(calendar.file.path, "", true).catch(() => new Notice("Could not open the task note."));
       });
     }
-    const actions = dialog.createDiv("eventzoid-dialog-actions");
+    const actions = dialog.createDiv("eventzoid-dialog-actions is-inline");
     actions.createEl("button", { text: "New task calendar", cls: "eventzoid-cta", attr: { type: "button" } })
       .addEventListener("click", () => this.plugin.eventEditorFor(this).createTaskCalendar(() => this.openCalendars()));
     const count = this.plugin.shadows.length;
@@ -1172,7 +1252,7 @@ class EventZoidView extends ItemView {
     form.createEl("p", { text: "Move existing shadow events into a task calendar. Repeats and linked notes carry over." });
     const calendarChoice = this.plugin.eventEditorFor(this).taskCalendarPicker(form, calendarId);
     const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
-    const save = form.createEl("button", { text: "Import events", cls: "eventzoid-cta", attr: { type: "submit" } });
+    const save = dialogs.submit(form, dialog, "Import events");
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (save.disabled) return;
@@ -1226,7 +1306,8 @@ class EventZoidView extends ItemView {
         details.createEl("dt", { text: label });
         details.createEl("dd", { text: Math.round(value) + unit });
       }
-      const source = dialog.createEl("a", { text: "Weather by Open-Meteo", attr: { href: WEATHER_SOURCE } });
+      const { actions } = dialogs.footer(dialog, dialog, "Close");
+      const source = actions.createEl("a", { text: "Weather by Open-Meteo", attr: { href: WEATHER_SOURCE } });
       source.addEventListener("click", (event) => { event.preventDefault(); openBrowser(WEATHER_SOURCE); });
       dialog.showModal();
     });
@@ -1240,8 +1321,10 @@ class EventZoidView extends ItemView {
     const city = inputField(form, "City", "search", "");
     city.required = true;
     city.minLength = 2;
-    const actions = form.createDiv("eventzoid-dialog-actions");
-    const find = actions.createEl("button", { text: "Find city", cls: "eventzoid-cta", attr: { type: "submit" } });
+    const results = form.createDiv("eventzoid-search-results");
+    const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "status" } });
+    form.createEl("p", { cls: "eventzoid-muted", text: "City search and forecasts use Open-Meteo." });
+    const { actions } = dialogs.footer(form, dialog);
     if (location) {
       actions.createEl("button", { text: "Turn off weather", attr: { type: "button" } }).addEventListener("click", async () => {
         try {
@@ -1250,9 +1333,7 @@ class EventZoidView extends ItemView {
         } catch { new Notice("Could not save your weather settings."); }
       });
     }
-    const results = dialog.createDiv("eventzoid-search-results");
-    const status = dialog.createDiv({ cls: "eventzoid-form-status", attr: { role: "status" } });
-    dialog.createEl("p", { cls: "eventzoid-muted", text: "City search and forecasts use Open-Meteo." });
+    const find = actions.createEl("button", { text: "Find city", cls: "eventzoid-cta", attr: { type: "submit" } });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (find.disabled) return;
@@ -1301,14 +1382,16 @@ class EventZoidView extends ItemView {
         actions.createEl("button", { text: "Enable Google write access", attr: { type: "button" } })
           .addEventListener("click", () => this.openGooglePermissions());
       }
-      actions.createEl("button", { text: "Refresh Google events", cls: "eventzoid-cta", attr: { type: "button" } })
-        .addEventListener("click", () => { dialog.close(); this.plugin.reloadGoogle(); });
+      actions.addClass("is-inline");
       actions.createEl("button", { text: "Disconnect Google", attr: { type: "button" } })
         .addEventListener("click", () => {
           connection.disconnect();
           this.plugin.clearGoogle();
           dialog.close();
         });
+      dialogs.footer(dialog, dialog, "Close").actions.createEl("button", {
+        text: "Refresh Google events", cls: "eventzoid-cta", attr: { type: "button" },
+      }).addEventListener("click", () => { dialog.close(); this.plugin.reloadGoogle(); });
       dialog.showModal();
       return;
     }
@@ -1326,9 +1409,11 @@ class EventZoidView extends ItemView {
     const fileLabel = panel.createEl("label", { cls: "eventzoid-client-file" });
     fileLabel.createSpan({ text: "Choose Google client JSON" });
     const input = fileLabel.createEl("input", { attr: { type: "file", accept: ".json,application/json" } });
-    const signIn = panel.createEl("button", { text: "Sign in with Google", cls: "eventzoid-cta", attr: { type: "button" } });
-    signIn.disabled = true;
     const status = panel.createDiv({ cls: "eventzoid-form-status", attr: { role: "status" } });
+    actions.addClass("is-inline");
+    const footer = dialogs.footer(panel, dialog);
+    const signIn = footer.actions.createEl("button", { text: "Sign in with Google", cls: "eventzoid-cta", attr: { type: "button" } });
+    signIn.disabled = true;
     let client;
     let inProgress = false;
     input.addEventListener("change", async () => {
@@ -1385,7 +1470,7 @@ class EventEditor {
       panel = this.owner.openDialog(title);
     } else {
       this.owner.routineDialog?.close();
-      panel = this.owner.routineFormDialog?.(title) ?? createDialog(this.owner.contentEl, title);
+      panel = this.owner.routineFormDialog?.(title) ?? dialogs.create(this.owner.contentEl, title);
       this.owner.routineDialog = panel;
       panel.addEventListener("close", () => {
         if (this.owner.routineDialog === panel) this.owner.routineDialog = null;
@@ -1412,7 +1497,9 @@ class EventEditor {
       return;
     }
     const dialog = this.openDialog(action === "edit" ? "Edit recurring event" : "Delete recurring event", event);
-    const choice = dialog.createDiv("eventzoid-dialog-actions");
+    dialog.addClass("is-compact");
+    dialog.createEl("p", { text: event.title });
+    const { actions: choice, cancel } = dialogs.footer(dialog, dialog);
     for (const [scope, label] of [["occurrence", "This occurrence"], ["series", "Whole series"]]) {
       choice.createEl("button", { text: label, attr: { type: "button" } })
         .addEventListener("click", () => {
@@ -1421,6 +1508,7 @@ class EventEditor {
         });
     }
     dialog.showModal();
+    cancel.focus();
   }
 
   confirmDelete(event, scope) {
@@ -1428,7 +1516,9 @@ class EventEditor {
       event.series ? "Delete the whole series?" : event.taskCalendarId ? "Delete task event?" : "Delete shadow event?", event);
     dialog.createEl("p", { text: event.title });
     dialog.createEl("p", { cls: "eventzoid-muted", text: "Dated notes stay in your vault." });
-    const button = dialog.createEl("button", { text: "Delete", cls: "mod-warning", attr: { type: "button" } });
+    dialog.addClass("is-compact");
+    const { actions, cancel } = dialogs.footer(dialog, dialog);
+    const button = actions.createEl("button", { text: "Delete", cls: "mod-warning", attr: { type: "button" } });
     button.addEventListener("click", async () => {
       button.disabled = true;
       try {
@@ -1440,6 +1530,7 @@ class EventEditor {
       }
     });
     dialog.showModal();
+    cancel.focus();
   }
 
   editGoogleDetails(event) {
@@ -1453,7 +1544,7 @@ class EventEditor {
     const description = field.createEl("textarea", { attr: { rows: "3" } });
     description.value = event.description ?? "";
     const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
-    const save = form.createEl("button", { text: "Save changes", cls: "eventzoid-cta", attr: { type: "submit" } });
+    const save = dialogs.submit(form, dialog, "Save changes");
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (save.disabled || !title.value.trim()) return;
@@ -1482,9 +1573,8 @@ class EventEditor {
     dialog.createEl("p", { text: event.title });
     dialog.createEl("p", { cls: "eventzoid-muted", text: "Linked notes stay in your vault." });
     const status = dialog.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
-    const actions = dialog.createDiv("eventzoid-dialog-actions");
-    const cancel = actions.createEl("button", { text: "Cancel", attr: { type: "button" } });
-    cancel.addEventListener("click", () => dialog.close());
+    dialog.addClass("is-compact");
+    const { actions, cancel } = dialogs.footer(dialog, dialog);
     const button = actions.createEl("button", { text: "Delete", cls: "mod-warning", attr: { type: "button" } });
     button.addEventListener("click", async () => {
       if (button.disabled) return;
@@ -1555,7 +1645,7 @@ class EventEditor {
       update();
     }
     const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
-    const save = form.createEl("button", { text: creator ? "Create task event" : "Save", cls: "eventzoid-cta", attr: { type: "submit" } });
+    const save = dialogs.submit(form, dialog, creator ? "Create task event" : "Save");
     if (event?.taskUnscheduled) {
       const heading = dialog.querySelector(".eventzoid-dialog-heading");
       const remove = heading.createEl("button", {
@@ -1616,7 +1706,8 @@ class EventEditor {
     allDayLabel.createSpan({ text: "All-day" });
     const today = new Date();
     const week = this.owner.week;
-    const day = week ? (sameDay(week, mondayOf(today)) ? today : week) : civilDate(this.owner.key) ?? today;
+    const day = this.owner.fiveDay ? this.owner.anchor
+      : week ? (sameDay(week, mondayOf(today)) ? today : week) : civilDate(this.owner.key) ?? today;
     const [existingStart, existingStartTime] = (original?.start || "").split("T");
     const [existingEnd, existingEndTime] = (original?.end || "").split("T");
     const initialDate = existingStart || dateKey(day);
@@ -1758,7 +1849,7 @@ class EventEditor {
     color.addEventListener("change", preview);
     preview();
     const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
-    const save = form.createEl("button", { text: "Create calendar", cls: "eventzoid-cta", attr: { type: "submit" } });
+    const save = dialogs.submit(form, dialog, "Create calendar");
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (save.disabled) return;
@@ -2198,14 +2289,13 @@ class EventInspector {
   async confirmNoteTrash(note) {
     const path = note.path;
     this.trashDialog?.close();
-    const modal = createDialog(this.panel, "Move note to Trash?");
+    const modal = dialogs.create(this.panel, "Move note to Trash?");
+    modal.addClass("is-compact");
     this.trashDialog = modal;
     modal.addEventListener("close", () => { if (this.trashDialog === modal) this.trashDialog = null; });
     modal.createEl("p", { text: path });
-    const actions = modal.createDiv("eventzoid-dialog-actions");
-    const cancel = actions.createEl("button", { text: "Cancel", attr: { type: "button" } });
+    const { actions, cancel } = dialogs.footer(modal, modal);
     const move = actions.createEl("button", { text: "Move to Trash", cls: "mod-warning", attr: { type: "button" } });
-    cancel.addEventListener("click", () => modal.close());
     move.addEventListener("click", async () => {
       const { vault } = this.app;
       if (note.path !== path || vault.getFileByPath(path) !== note) {
@@ -2663,10 +2753,13 @@ module.exports = class EventZoidPlugin extends Plugin {
     const action = options.boundary ? (event.series ? "Change repeating event duration" : "Change event duration")
       : (event.series ? "Reschedule repeating event" : "Reschedule event");
     let busy = false;
-    const dialog = createDialog(parent, action, () => !busy);
+    const dialog = dialogs.create(parent, action, () => !busy);
     this.rescheduleDialog = dialog;
     this.rescheduleTaskId = event.taskCalendarId ? event.shadowId : null;
-    if (gesture) dialog.addClass("eventzoid-reschedule-popup");
+    if (gesture) {
+      dialog.addClass("eventzoid-reschedule-popup");
+      dialog.addClass("is-compact");
+    }
     let googleMaster = null;
     let masterPending = false;
     let masterReason = "";
@@ -2705,11 +2798,11 @@ module.exports = class EventZoidPlugin extends Plugin {
     const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
     const actions = form.createDiv("eventzoid-dialog-actions");
     const cancel = actions.createEl("button", { text: "Cancel", attr: { type: "button" } });
+    const entire = event.series ? actions.createEl("button", { text: "All events in series", attr: { type: "button" } }) : null;
     const one = actions.createEl("button", {
       text: event.series ? "Only this event" : options.boundary ? "Save duration" : "Reschedule",
       cls: "eventzoid-cta", attr: { type: "submit" },
     });
-    const entire = event.series ? actions.createEl("button", { text: "All events in series", attr: { type: "button" } }) : null;
     const read = () => {
       if (!dateInput) return proposed;
       const minute = timeInput ? minutesOfDay(timeInput.value) : null;

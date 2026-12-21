@@ -23,8 +23,8 @@ fs.writeFileSync(path.join(target, "main.js"), [
     ${mapBundle}
     return mapModule = memoMap;
   }`,
-  bundleModule("calendar"), bundleModule("google"), bundleModule("scratch"), bundleModule("weather"),
-  bundleModule("habits"), bundleModule("pickers"), bundleModule("hours"), bundleModule("journal"),
+  bundleModule("calendar"), bundleModule("google"), bundleModule("weather"),
+  bundleModule("habits"), bundleModule("pickers"), bundleModule("dialogs"), bundleModule("scratch"), bundleModule("hours"), bundleModule("journal"),
   bundleModule("task-options", "taskOptions"), bundleModule("task-composer", "taskComposer"), bundleModule("task-list", "taskList"), bundleModule("day"), bundleModule("inbox"),
   bundleModule("note-tasks", "noteTasks"), bundleModule("task-calendars", "taskCalendars"), bundleModule("workspaces"), bundleModule("projects"),
   bundleModule("todoist"), bundleModule("opentodo"), bundleModule("zoho"), bundleModule("integrations"),

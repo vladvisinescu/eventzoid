@@ -18,10 +18,14 @@ class MarkdownView {
   async onClose() {}
 }
 const obsidian = () => ({ MarkdownView, TFile, setIcon() {} });
+const dialogs = { exports: {} };
+new Function("require", "module", "pickers", fs.readFileSync(path.join(__dirname, "../src/dialogs.js"), "utf8"))(
+  obsidian, dialogs, { dismissPicker: () => false },
+);
 const hours = { exports: {} };
-new Function("require", "module", "calendar", "habits", "pickers", fs.readFileSync(path.join(__dirname, "../src/hours.js"), "utf8"))(
+new Function("require", "module", "calendar", "habits", "pickers", "dialogs", fs.readFileSync(path.join(__dirname, "../src/hours.js"), "utf8"))(
   name => name === "obsidian" ? obsidian() : require(name), hours, calendar, habits,
-  { createPickerField: row => row.createEl("input") },
+  { createPickerField: row => row.createEl("input") }, dialogs.exports,
 );
 const taskList = { exports: {} };
 class TaskComposer {
@@ -33,8 +37,8 @@ class TaskComposer {
 new Function("require", "module", "calendar", "taskComposer", fs.readFileSync(path.join(__dirname, "../src/task-list.js"), "utf8"))(
   obsidian, taskList, calendar, { TaskComposer },
 );
-new Function("require", "module", "calendar", "habits", "journal", "hours", "pickers", "taskList", source)(
-  obsidian, day, calendar, habits, journal, hours.exports, {}, taskList.exports,
+new Function("require", "module", "calendar", "habits", "journal", "hours", "dialogs", "taskList", source)(
+  obsidian, day, calendar, habits, journal, hours.exports, dialogs.exports, taskList.exports,
 );
 const { DayView, ensureDayDashboard } = day.exports;
 

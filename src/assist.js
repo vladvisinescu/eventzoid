@@ -131,7 +131,7 @@ class LlamaClient {
     if (!models.includes(model)) throw new Error("This model is no longer available. Open Assist to choose another.");
     const source = notes.map(({ path, body }) => "Note: " + path + "\n" + body).join("\n\n");
     const batches = splitText(source, SOURCE_BYTES);
-    const finalPrompt = "Write a short recap of the notes below. The week (" + range +
+    const finalPrompt = "Write a short recap of the notes below. The date range (" + range +
       ") describes the coverage only. Use topic bullets without dates unless a note explicitly gives the date. Group related points and avoid repeating details.";
     if (batches.length === 1) {
       return this.chat(port, model, finalPrompt, batches[0], settings.maxReplyTokens, settings, signal);

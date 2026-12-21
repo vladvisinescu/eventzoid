@@ -141,6 +141,7 @@ class BrainDump extends Modal {
 
   onOpen() {
     this.modalEl.addClass("eventzoid-dump");
+    this.modalEl.addClass("eventzoid-native-dialog");
     this.titleEl.setText("Brain dump");
     const intro = this.contentEl.createDiv("eventzoid-dump-intro");
     setIcon(intro.createSpan(), "corner-down-right");
@@ -150,7 +151,7 @@ class BrainDump extends Modal {
     } });
     input.value = this.plugin.dumpText ?? "";
     const status = this.contentEl.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
-    const footer = this.contentEl.createDiv("eventzoid-dump-footer");
+    const footer = this.contentEl.createDiv("eventzoid-dialog-actions eventzoid-dump-footer");
     const count = footer.createSpan();
     const button = footer.createEl("button", { cls: "eventzoid-cta", attr: { type: "button" } });
     button.createSpan({ text: "Add to Inbox" });

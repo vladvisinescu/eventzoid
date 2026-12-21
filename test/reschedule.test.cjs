@@ -11,10 +11,10 @@ class Element {
     this.options = options;
     this.children = [];
     this.listeners = new Map();
-    this.style = {};
+    this.style = { setProperty(key, value) { this[key] = value; } };
     this.isConnected = true;
     const flags = new Set();
-    this.classList = { add: (value) => flags.add(value), remove: (value) => flags.delete(value), contains: (value) => flags.has(value) };
+    this.classList = { toggle: (value, enabled) => enabled ? flags.add(value) : flags.delete(value), add: (value) => flags.add(value), remove: (value) => flags.delete(value), contains: (value) => flags.has(value) };
   }
   createEl(tag, options) {
     const child = new Element(tag, options);
@@ -28,8 +28,10 @@ class Element {
   get parentElement() { return this.parent; }
   empty() { this.children = []; }
   toggleClass() {}
+  setAttribute(name, value) { (this.options.attr ??= {})[name] = value; }
+  removeAttribute(name) { if (this.options.attr) delete this.options.attr[name]; }
   addClass(name) { this.classList.add(name); }
-  focus() {}
+  focus() { this.focused = true; }
   setPointerCapture() {}
   hasPointerCapture() { return true; }
   releasePointerCapture() {}
@@ -50,17 +52,25 @@ function fixture() {
   const code = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
   const module = { exports: {} };
   const requireMock = (name) => name === "obsidian" ? {
-    ItemView: class { constructor() { this.contentEl = new Element(); } }, Plugin: class {}, Notice: class {}, setIcon() {},
+    ItemView: class { constructor() { this.contentEl = new Element(); } getState() { return {}; } async setState() {} }, Plugin: class {}, Notice: class {}, setIcon() {},
   } : require(name);
   const pickers = { exports: {} };
   new Function("require", "module", "calendar", fs.readFileSync(path.join(__dirname, "../src/pickers.js"), "utf8"))(
     requireMock, pickers, calendar,
   );
+  const dialogs = { exports: {} };
+  new Function("require", "module", "pickers", fs.readFileSync(path.join(__dirname, "../src/dialogs.js"), "utf8"))(
+    requireMock, dialogs, pickers.exports,
+  );
+  const hours = { exports: {} };
+  new Function("require", "module", "calendar", "habits", "pickers", "dialogs",
+    fs.readFileSync(path.join(__dirname, "../src/hours.js"), "utf8"))(
+    requireMock, hours, calendar, habits, pickers.exports, dialogs.exports);
   const Week = new Function("require", "module", "calendar", "day", "google", "scratch", "weather", "habits", "assist", "hours", "eventLinksPrototype",
-    "pickers", "inbox",
-    code + "\nreturn EventZoidView;")(requireMock, module, calendar, {}, {}, {}, {}, habits, {}, {
-      dropdown: (parent) => parent.createEl("select"),
-    }, { EventLinksPrototype: class {} }, pickers.exports, {});
+    "pickers", "inbox", "dialogs",
+    code + "\nreturn EventZoidView;")(requireMock, module, calendar, {},
+      { googleCalendarVisible: source => source.selected }, {}, {}, habits, {}, hours.exports,
+      { EventLinksPrototype: class {} }, pickers.exports, {}, dialogs.exports);
   const plugin = new module.exports();
   plugin.notesForCard = () => [];
   const week = new Week({}, plugin);
@@ -373,4 +383,165 @@ test("resizing either edge preserves the other and enforces a 15-minute minimum"
   assert.equal(calendar.resizeTimedEvent(event, "start", 51).start, "2026-12-10T09:45");
   assert.equal(calendar.resizeTimedEvent(event, "start", 55), null);
   assert.equal(calendar.resizeTimedEvent(event, "end", -55), null);
+});
+
+test("rolling view follows local midnight until paged, with yesterday as context only", async () => {
+  const { week } = fixture();
+  let today = calendar.civilDate("2026-12-30");
+  week.app = { workspace: { requestSaveLayout() {} } };
+  week.leaf = {
+    getViewState: () => ({ state: week.getState() }),
+    setViewState: ({ state }) => week.applyRange(state, today),
+  };
+  week.updateToday = () => {};
+  week.applyRange({ fiveDay: true }, today);
+  assert.deepEqual(week.routineDays(), ["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"]);
+  await week.go(calendar.civilDate("2027-01-02"));
+  assert.equal(week.routineDays()[0], "2026-12-30");
+  assert.equal(week.getState().browseFrom, null);
+  today = calendar.addDays(today, 1);
+  week.tick(today);
+  assert.equal(week.routineDays()[0], "2026-12-31");
+  await week.navigate(week.anchor, { showYesterday: true });
+  assert.equal(week.dayCount, 6);
+  assert.equal(week.routineDays()[0], "2026-12-30");
+  assert.equal(week.routineDays().at(-1), "2027-01-04");
+  await week.page(1);
+  assert.equal(week.routineDays()[0], "2027-01-04");
+  assert.equal(week.getState().browseFrom, "2027-01-05");
+  const saved = week.getState();
+  today = calendar.addDays(today, 1);
+  week.tick(today);
+  assert.deepEqual(week.getState(), saved);
+  const restored = fixture().week;
+  restored.applyRange(saved, today);
+  assert.deepEqual(restored.routineDays(), week.routineDays());
+  await week.page(-1);
+  assert.equal(week.routineDays()[0], "2026-12-30");
+  await week.navigate(today, { browseFrom: null });
+  assert.equal(week.routineDays()[1], "2027-01-01");
+  week.tick(calendar.addDays(today, 1));
+  assert.equal(week.routineDays()[1], "2027-01-02");
+  await week.navigate(week.anchor, { fiveDay: false });
+  assert.equal(week.dayCount, 7);
+  assert.equal(week.routineDays()[0], "2026-12-28");
+  await week.page(1);
+  assert.equal(week.routineDays()[0], "2027-01-04");
+});
+
+test("five-day grid rebuilds date, load and timed rows and uses the visible dates for data and creation", async () => {
+  const { plugin, week } = fixture();
+  plugin.schedule = calendar.readSchedule({});
+  plugin.taskStore = { calendars: [{ id: "one", name: "One" }] };
+  week.addAssist = week.registerEvent = week.reloadWeather = week.render = () => {};
+  week.app = { vault: { on() {} } };
+  week.contentEl.ownerDocument = { defaultView: { ResizeObserver: class { observe() {} }, setInterval() {} } };
+  const requests = [];
+  plugin.google = { connected: () => true, listCalendars: async () => [] };
+  plugin.fetchGoogleGroups = async (first, after) => { requests.push(["google", first, after]); return []; };
+  plugin.loadZoho = (view, first, after) => { requests.push(["zoho", first, after]); };
+  let routines;
+  plugin.habits = { forDates: async days => { routines = days; return days.map(() => []); } };
+  await week.onOpen();
+  await Promise.resolve();
+  requests.length = 0;
+  const today = calendar.civilDate("2026-03-29");
+  week.applyRange({ fiveDay: true, showYesterday: true }, today);
+  await Promise.resolve();
+  assert.deepEqual(requests.map(([source, first, after]) => [source, calendar.dateKey(first), calendar.dateKey(after)]),
+    [["zoho", "2026-03-28", "2026-04-03"], ["google", "2026-03-28", "2026-04-03"]]);
+  assert.deepEqual(routines, week.routineDays());
+  assert.equal(week.columns.length, 6);
+  assert.equal(week.dateLabels.length, 6);
+  assert.equal(week.loads.length, 6);
+  assert.equal(week.table.style["--eventzoid-days"], "6");
+  assert.equal(week.includesDay(calendar.civilDate("2026-04-03")), false);
+  const workdays = [];
+  for (const { column } of week.columns) column.toggleClass = (_, active) => workdays.push(active);
+  week.updateSchedule();
+  assert.deepEqual(workdays, [false, false, true, true, true, true]);
+  let creation;
+  plugin.eventEditorFor = () => ({ editEvent: (_, scope, draft) => { creation = draft; } });
+  const timed = week.columns[5].timed;
+  timed.dispatch("dblclick", { target: timed, clientY: 700 });
+  assert.match(creation.start, /^2026-04-02T/);
+  week.applyRange({ fiveDay: true }, today);
+  assert.equal(week.headers.children.length, 6); // corner plus five dates
+  assert.equal(week.loadRow.children.length, 6);
+  assert.equal(week.body.children.length, 7); // clock, times and five dates
+  assert.equal(week.routineDays()[0], "2026-03-29");
+});
+
+test("task deletion opens a compact confirmation with Cancel focused and accepts Escape", () => {
+  const { plugin, week } = fixture();
+  plugin.isTaskHidden = () => false;
+  const editor = plugin.eventEditorFor(week);
+  editor.confirmDelete({ title: "Keep me", taskCalendarId: "test" }, "series");
+  const dialog = week.dialog;
+  assert.ok(dialog.classList.contains("is-compact"));
+  assert.equal(dialog.options.attr["aria-label"], "Delete task event?");
+  assert.equal(dialog.children[0].children[1].options.attr["aria-label"], "Close");
+  const footer = dialog.children.at(-1);
+  assert.deepEqual(footer.children.map(child => child.options.text), ["Cancel", "Delete"]);
+  assert.equal(footer.children[0].focused, true);
+  dialog.dispatch("keydown", { key: "Escape" });
+  assert.equal(dialog.open, false);
+});
+
+test("Calendars applies only changed Google selections and keeps other sources independent", async () => {
+  const { plugin, week } = fixture();
+  const saved = [];
+  plugin.zoho = { account: () => null };
+  plugin.google = { connected: () => true };
+  plugin.googleVisibility = {};
+  plugin.saveGoogleVisibility = async changes => saved.push(changes);
+  plugin.reloadGoogle = () => {};
+  week.googleCalendars = [{ id: "one", summary: "One", selected: true }, { id: "two", summary: "Two", selected: true }];
+  week.renderTaskCalendars = panel => { panel.querySelectorAll = () => []; };
+  await week.openCalendars();
+  const [heading, tasks, zoho, google] = week.dialog.children;
+  assert.equal(heading.children[0].options.text, "Calendars");
+  assert.equal(tasks.tag, "section");
+  const form = google.children.at(-1);
+  const [list, actions] = form.children;
+  const [close, undo, apply] = actions.children;
+  assert.equal(close.options.text, "Close");
+  assert.equal(apply.options.text, "Apply Google changes");
+  assert.equal(apply.disabled, true);
+  const checkbox = list.children[1].children[0];
+  const change = () => { checkbox.checked = false; list.dispatch("change"); };
+  change();
+  assert.equal(zoho.children[1].disabled, true);
+  undo.dispatch("click");
+  assert.equal(checkbox.checked, true);
+  assert.equal(zoho.children[1].disabled, false);
+  assert.equal(saved.length, 0);
+  change();
+  await form.dispatch("submit");
+  assert.deepEqual(saved, [{ two: false }]);
+});
+
+test("calendar settings keep display preferences and time windows separate from schedule saves", async () => {
+  const { plugin, week } = fixture();
+  plugin.schedule = calendar.readSchedule({});
+  let saved;
+  plugin.habits = {
+    getWindows: async () => [{ id: "night", label: "Night", start: "22:00", end: "06:00" }],
+    setWindows: async windows => { saved = windows; },
+  };
+  week.openSchedule();
+  const dialog = week.dialog;
+  const [, nav, panels] = dialog.children;
+  assert.deepEqual(nav.children.map(tab => tab.options.text), ["Display", "Schedule", "Time windows", "Habits"]);
+  assert.deepEqual(panels.children.map(panel => panel.hidden), [true, false, true, true]);
+  nav.children[1].dispatch("keydown", { key: "ArrowLeft" });
+  assert.equal(panels.children[0].hidden, false);
+  assert.equal(panels.children[0].children[2].children[1].options.text, "Dim past events");
+  nav.children[2].dispatch("click");
+  await Promise.resolve();
+  const form = panels.children[2].children[0];
+  assert.equal(form.children.at(-1).children.at(-1).options.text, "Save windows");
+  await form.dispatch("submit");
+  assert.deepEqual(saved, { night: { start: "22:00", end: "06:00" } });
+  assert.equal(dialog.open, false);
 });

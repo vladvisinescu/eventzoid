@@ -142,6 +142,7 @@ class WorkspaceModal extends Modal {
 
   onOpen() {
     this.modalEl.addClass("eventzoid-workspace-modal");
+    this.modalEl.addClass("eventzoid-native-dialog");
     this.renderList();
   }
 
@@ -151,6 +152,7 @@ class WorkspaceModal extends Modal {
   }
 
   renderList(focusId) {
+    this.modalEl.removeClass("is-compact");
     this.setTitle("EventZoid workspaces");
     this.contentEl.empty();
     const list = this.contentEl.createDiv("eventzoid-workspace-list");
@@ -264,6 +266,7 @@ class WorkspaceModal extends Modal {
   }
 
   renderDelete(record) {
+    this.modalEl.addClass("is-compact");
     this.setTitle("Delete workspace?");
     this.contentEl.empty();
     this.contentEl.createEl("p", { text: record.name });

@@ -1,6 +1,6 @@
 # EventZoid
 
-EventZoid is an Obsidian Desktop week calendar with Google and Zoho calendars, a Todoist panel, vault-local task calendars and dated Markdown notes.
+EventZoid is an Obsidian Desktop calendar with Google and Zoho calendars, a Todoist panel, vault-local task calendars and dated Markdown notes.
 
 ## Build and test
 
@@ -33,13 +33,19 @@ The checkbox completes a task in Todoist. [Todoist advances recurring tasks and 
 1. Run **EventZoid: Zoho Calendar settings** or use **Calendars** in Week. Select the data centre matching your Zoho Calendar domain.
 2. Open the API Console and create a [Self Client](https://www.zoho.com/developer/oauth/self-client/authorization-code-flow.html). Paste the client ID and secret into EventZoid.
 3. On **Generate Code**, request only `ZohoCalendar.calendar.READ,ZohoCalendar.event.READ`. Paste the short-lived code into EventZoid and choose **Connect read-only**.
-4. Choose calendars and select **Apply and refresh**. The default calendar starts selected when available.
+4. Choose calendars and select **Apply Zoho changes**. The default calendar starts selected when available.
 
-Click the color swatch beside a calendar to choose its display color, then select **Apply and refresh**. The reset arrow restores the current Zoho color. Closing the dialog without applying discards edits. Colors stay with the connection on this device and never change the calendar in Zoho.
+Click the color swatch beside a calendar to choose its display color, then select **Apply Zoho changes**. The reset arrow restores the current Zoho color. Closing the dialog without applying discards edits. Colors stay with the connection on this device and never change the calendar in Zoho.
 
 Week shows the selected calendars alongside local and Google events. Home includes timed events in its schedule. Day shows all-day events. Run **EventZoid: Refresh Zoho calendars** for changes made elsewhere. [Zoho's expanded recurring events](https://www.zoho.com/calendar/help/api/get-events-list.html) can have fewer details. EventZoid only reads calendar data. Local event notes stay in Obsidian.
 
 Each integration is optional. Credentials use Obsidian secret storage. **Disconnect** clears local credentials. To revoke access at the provider, regenerate your Todoist API token or revoke the Zoho authorization.
+
+## Calendar views and settings
+
+Select **5 days** beside **Today** for a rolling calendar that starts today. **Yesterday** adds a sixth column on the left. The arrows move five days at a time in either layout. Browsing pauses the midnight rollover until you click **Today**. Select **5 days** again to return to the Monday–Sunday week. The view and its range are saved with the workspace.
+
+Use **Calendars** for task calendar visibility, colour and privacy (saved immediately), Google selections (**Apply Google changes**) and Zoho. **Calendar settings** opens Schedule in the calendar and Habits in Day. Display preferences save immediately. Schedule, time windows and individual habits have separate save actions.
 
 ## Connect Google
 
@@ -70,8 +76,8 @@ Task events are saved in the vault. To move Google events, enable write access f
 - **Calendars → Import shadow events** moves existing shadow events into a task calendar you choose. Series, occurrence edits and linked notes carry over.
 - Click an event to show its details and notes alongside the calendar in Week or Day. Drag the divider to resize the sidebar. Recurring events have **Series** notes shared by every occurrence and **This time** notes for one session. Open a note or click **+ Note** to edit it in a split to the right. When there is already a split to the right, each note gets its own tab there. Use the trash icon to move a file to Trash. Date-only notes are available in **Day**.
 - Calendar notes live under `EventZoid Notes/`. `eventzoid-date` records the date selected when the note was created. The `eventzoid-event` property links it to an event or series, and `eventzoid-type` supplies its label in Day.
-- Use **Work hours** in the toolbar to set the faint background range. Under **Visible hours**, show the full day, match the work hours, or choose a custom time range. **Default event duration** sets new timed events to 15, 30, or 60 minutes. EventZoid uses the vault’s current theme.
-- Week dims events after they end by default. Change this with **Calendars → Dim past events**.
+- Use **Calendar settings → Schedule** in the toolbar to set the faint background range. Under **Visible hours**, show the full day, match the work hours, or choose a custom time range. **Default event duration** sets new timed events to 15, 30, or 60 minutes. EventZoid uses the vault’s current theme.
+- Week dims events after they end by default. Change this with **Calendar settings → Display → Dim past events**.
 - Choose **Weather location** in the week toolbar and search for a city. Forecast icons appear next to dates covered by Open-Meteo. Click an icon for the high, low, chance of precipitation, and maximum wind.
 
 ## Home and Brain dump
@@ -86,7 +92,7 @@ Week shows the planned time per day, gaps with room for labels and a clock line 
 
 Run **EventZoid: Open Day**, use the Day ribbon icon, or click a date number in Week. The date open in Day has a purple badge in Week. If it is today, the purple ring surrounds the Today badge. EventZoid creates a journal for that date in `EventZoid Days/`. **New memo** opens a blank memo in Memo view and puts the cursor in its editor.
 
-Write directly under **Journal**. Obsidian saves your edits to the dashboard Markdown file. Use **New habit** in Day or **Work hours → Habits → Add habit** from Day or Week to create a habit starting on the selected date. Choose the weekdays and add exact times or named windows, or use **Any time**. Add an optional **Label** to group it with other habits in Day.
+Write directly under **Journal**. Obsidian saves your edits to the dashboard Markdown file. Use **New habit** in Day or **Calendar settings → Habits → Add habit** from Day or Week to create a habit starting on the selected date. Choose the weekdays and add exact times or named windows, or use **Any time**. Add an optional **Label** to group it with other habits in Day.
 
 All-day Google and legacy shadow events appear above **Habits**. The **Tasks** section below Habits shows timed and all-day tasks on the selected date. Create, edit or check off tasks there, or open a task's details to reschedule it, delete it or jump to its Markdown checkbox. Only standalone tasks can repeat. Completing a recurring task logs the occurrence in its metadata and advances the same checkbox to the next open date. Past completions are visible in the sidebar. Ordinary tasks support cancellation and restoring from the sidebar. Managed tasks use automatic creation, completion and cancellation dates.
 
@@ -100,17 +106,17 @@ Use a task’s tree button in Day to add a subtask, move it under another task i
 - **New task** focuses the inline task composer. Task scheduling supports a time range, daily or weekly repeats and an optional end date. **New habit** opens a separate dialog for the selected day with a name, description, label, weekdays and time slots. The task draft stays in place. Missed habits stay unchecked on that day. Unfinished recurring tasks can appear in Overdue.
 - Inbox also includes Markdown checkboxes from regular notes. Click a title to jump to the source line. Checking or reopening a row changes only the checkbox marker. EventZoid skips managed calendar notes during discovery and adds no metadata to regular notes.
 - Press **Shift+Enter** after the title to add a description. Press it again for another line. **Enter** saves the task. In **Event details**, choose **Add description** or the pencil beside existing text. Enter adds a line. Click **Save** or press **Cmd+Enter** (**Ctrl+Enter** on Windows and Linux). Escape cancels. For repeating tasks, the editor indicates whether you are editing the series or a separately edited occurrence. The calendar note keeps each line as a Markdown bullet under the checkbox.
-- Use the controls below the title to schedule, tag or choose a calendar. The start and end clocks sit below **No date**. Picking a time without a date selects today. A positioned draft inherits its anchor's calendar. **Weekend** picks the next Saturday, including today. Change it to Sunday under **Work hours → General → Weekend shortcut** and save the schedule.
+- Use the controls below the title to schedule, tag or choose a calendar. The start and end clocks sit below **No date**. Picking a time without a date selects today. A positioned draft inherits its anchor's calendar. **Weekend** picks the next Saturday, including today. Change it to Sunday under **Calendar settings → Schedule → Weekend shortcut** and save the schedule.
 - Type in **Tags** to filter existing task tags. Use the up and down arrows and **Enter** to select a result or **Enter** to create a tag when nothing matches. Backspace in the empty field removes the last tag. You can also write `#tags` in the title.
 - Open **EventZoid Inbox** to switch between **Inbox**, **Upcoming** and **Tags**. Expand **Completed** below the Inbox composer to load finished task trees and checked note tasks. Collapse it to unload those rows. **Upcoming** and **Tags** hide fully completed trees. Checked subtasks stay with an unfinished tree.
 - In **Upcoming**, drag a task from Overdue or any date onto another date’s heading or list. Timed tasks keep their start time and duration. For repeats, choose one occurrence or the whole series. Dropping an undated subtask on another date schedules it as all-day. Within a group, drag to reorder or nest tasks.
 - Click a task to open details. A parent above the task card links to its own details. The pencil still opens the editor. Choose **No date** in quick add or turn off **Schedule task** in the editor to leave a task in Inbox.
 
-Use **Work hours → Habits → Habit placement** or **Calendars → Habit placement** in Week to choose **Day header**, **Inline in calendar**, or **Hidden**. Inline habits sit at their scheduled time or the start of their time window, and **Any time** habits stay in the header. Check off habits in Day.
+Use **Calendar settings → Display → Habit placement** in Week to choose **Day header**, **Inline in calendar**, or **Hidden**. Inline habits sit at their scheduled time or the start of their time window, and **Any time** habits stay in the header. Check off habits in Day.
 
-Under **Work hours → General**, **Time windows** sets the shared hours for Morning, Noon, Evening, and Night. An end time earlier than the start means the window ends the next day. Routine data stays in the Obsidian vault.
+**Calendar settings → Time windows** sets the shared hours for Morning, Noon, Evening, and Night. An end time earlier than the start means the window ends the next day. Routine data stays in the Obsidian vault.
 
-Use the pencil on a habit row to rename the habit, change its label, weekdays, or timing, or to archive or delete it. **Work hours → Habits** lists all available habits with individual **Edit**, **Archive** and **Delete** buttons. Schedule edits start on the selected date and apply until the next existing schedule change. **Archive** stops the habit from the selected date and keeps earlier days and their check-ins. **Delete** permanently removes the habit and all its check-ins from every day. To delete an archived habit, open a day from before it was archived.
+Use the pencil on a habit row to rename the habit, change its label, weekdays, or timing, or to archive or delete it. **Calendar settings → Habits** lists all available habits with individual **Edit**, **Archive** and **Delete** buttons. Schedule edits start on the selected date and apply until the next existing schedule change. **Archive** stops the habit from the selected date and keeps earlier days and their check-ins. **Delete** permanently removes the habit and all its check-ins from every day. To delete an archived habit, open a day from before it was archived.
 
 Checking a habit slot records the date and time you clicked. Unchecking clears that timestamp, and checking again saves a fresh one. Habit definitions live in `EventZoid Habits/routines.json`, with a separate log per tracked date in `EventZoid Habits/Logs/`.
 
@@ -152,7 +158,7 @@ Use the **Switch EventZoid workspace** ribbon button to load a saved workspace o
 
 ## Assist
 
-Run [Llama.app](https://github.com/ggml-org/Llama-macOS) and open **Assist** in Week. Choose an installed model and click **Sum week**. EventZoid sends the text of Markdown notes created during the week on screen to the local Llama server and shows the reply in a modal. It reads Llama.app’s local port on macOS and remembers your model in this vault. Closing the summary cancels the request.
+Run [Llama.app](https://github.com/ggml-org/Llama-macOS) and open **Assist** in Week. Choose an installed model and click **Sum week** or **Sum range** in five-day view. EventZoid sends the text of Markdown notes created during the visible dates to the local Llama server and shows the reply in a modal. It reads Llama.app’s local port on macOS and remembers your model in this vault. Closing the summary cancels the request.
 
 Use the refresh icon next to the picker to fetch the latest model list. **Model settings** saves temperature, reply length, and reasoning separately for each model in this vault. For Qwen2.5-Coder 3B Instruct Q4_K_M it also offers a copyable 8K, single-slot launch preset for Llama.app.
 

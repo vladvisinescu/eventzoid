@@ -3,7 +3,6 @@ const { addDays, civilDate, dateKey, placeAllDay, startOfDay } = calendar;
 const { groupHabitsByLabel, routineMinute, windowHours } = habits;
 const { DAY_FOLDER, stripDayBaseEmbed } = journal;
 const { renderHabitEditor, renderHoursSettings } = hours;
-const { dismissPicker } = pickers;
 const { TaskList } = taskList;
 
 const DAY_VIEW_TYPE = "eventzoid-day";
@@ -118,7 +117,7 @@ class DayView extends MarkdownView {
     this.newButton.createSpan({ text: "New memo" });
     this.newButton.addEventListener("click", () => this.plugin.openNewScratchNote(this.leaf));
     const hours = dates.createEl("button", {
-      cls: "eventzoid-icon-button", attr: { type: "button", "aria-label": "Work hours", title: "Work hours" },
+      cls: "eventzoid-icon-button", attr: { type: "button", "aria-label": "Calendar settings", title: "Calendar settings" },
     });
     setIcon(hours, "settings-2");
     hours.addEventListener("click", () => {
@@ -375,27 +374,11 @@ class DayView extends MarkdownView {
   }
 
   routineFormDialog(title) {
-    const dialog = this.contentEl.createEl("dialog", {
-      cls: "eventzoid-dialog eventzoid-routine-dialog", attr: { "aria-label": title },
-    });
+    const dialog = dialogs.create(this.contentEl, title);
+    dialog.addClass("eventzoid-routine-dialog");
     this.routineDialog = dialog;
-    const header = dialog.createDiv("eventzoid-dialog-heading");
-    header.createEl("h3", { text: title });
-    const close = header.createEl("button", {
-      cls: "eventzoid-icon-button", attr: { type: "button", "aria-label": "Close", title: "Close" },
-    });
-    setIcon(close, "x");
-    close.addEventListener("click", () => dialog.close());
-    dialog.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (dismissPicker(dialog.ownerDocument)) return;
-      dialog.close();
-    }, true);
     dialog.addEventListener("close", () => {
       if (this.routineDialog === dialog) this.routineDialog = null;
-      dialog.remove();
     });
     return dialog;
   }

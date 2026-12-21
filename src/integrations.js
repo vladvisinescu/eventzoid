@@ -130,7 +130,11 @@ class TodoistView extends ItemView {
       check.disabled = this.loading || this.client.pending.has(task.id) || Boolean(this.error);
       check.addEventListener("change", async () => {
         check.checked = false;
-        if (parents.has(task.id) && !row.ownerDocument.defaultView.confirm("Complete this task and its subtasks in Todoist?")) return;
+        if (parents.has(task.id)) {
+          const confirmed = await dialogs.confirm(this.contentEl, "Complete task and subtasks?",
+            "This will complete “" + task.content + "” and all its subtasks in Todoist.", "Complete in Todoist");
+          if (!confirmed || !row.isConnected || check.disabled) return;
+        }
         check.disabled = true;
         try {
           await this.client.complete(task.id);
@@ -157,6 +161,7 @@ class ZohoModal extends Modal {
     this.client = plugin.zoho;
   }
   onOpen() {
+    this.modalEl.addClass("eventzoid-native-dialog");
     this.titleEl.setText("Zoho Calendar");
     this.contentEl.addClass("eventzoid-connection");
     if (this.client.account()) this.calendars();
@@ -174,8 +179,8 @@ class ZohoModal extends Modal {
     const client = field(form, "Client ID", "text");
     const secret = field(form, "Client secret");
     const code = field(form, "One-time authorization code");
-    const connect = form.createEl("button", { cls: "eventzoid-cta", text: "Connect read-only", attr: { type: "submit" } });
     const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "status" } });
+    const connect = dialogs.submit(form, this, "Connect read-only");
     form.addEventListener("submit", async event => {
       event.preventDefault();
       if (connect.disabled) return;
@@ -196,8 +201,9 @@ class ZohoModal extends Modal {
     root.createEl("p", { text: "Choose calendars and colors for EventZoid. Changes won’t affect Zoho." });
     const list = root.createDiv("eventzoid-calendar-list");
     const status = root.createDiv({ cls: "eventzoid-form-status", attr: { role: "status" } });
-    const actions = root.createDiv("eventzoid-dialog-actions");
-    button(actions, "Disconnect", () => {
+    const disconnect = root.createEl("button", { text: "Disconnect Zoho", attr: { type: "button" } });
+    const { actions } = dialogs.footer(root, this);
+    disconnect.addEventListener("click", () => {
       this.client.disconnect();
       this.plugin.reloadZoho();
       this.close();
@@ -237,7 +243,7 @@ class ZohoModal extends Modal {
           preview();
         });
       }
-      button(actions, "Apply and refresh", () => {
+      button(actions, "Apply Zoho changes", () => {
         try { this.client.select([...selected], Object.fromEntries(colors)); }
         catch { status.setText("Could not save your Zoho calendar choices."); return; }
         this.plugin.reloadZoho();
