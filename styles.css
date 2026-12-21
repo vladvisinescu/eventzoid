@@ -521,14 +521,19 @@ button.eventzoid-cta {
   opacity: 0.78;
 }
 
+/* Keep both parts of the clock above event lanes and inline habits without blocking clicks. */
+.eventzoid-now,
+.eventzoid-clock-line {
+  pointer-events: none;
+  z-index: 4;
+}
+
 .eventzoid-now {
   background: var(--text-error);
   display: none;
-  height: 1px;
+  height: 2px;
   inset-inline: 0;
-  pointer-events: none;
   position: absolute;
-  z-index: 2;
 }
 
 .eventzoid-day.is-today .eventzoid-now:not([hidden]) {
@@ -4565,8 +4570,6 @@ a.eventzoid-project-link span:first-child {
   display: flex;
   align-items: center;
   gap: 6px;
-  z-index: 0;
-  pointer-events: none;
   transform: translateY(-50%);
   color: var(--text-error);
   font-size: 11px;
@@ -4585,7 +4588,6 @@ a.eventzoid-project-link span:first-child {
   width: calc(100cqw - var(--eventzoid-gutter));
   border-top: 1px dashed color-mix(in srgb, var(--text-error) 36%, transparent);
 }
-.eventzoid-day.is-today .eventzoid-now { height: 2px; z-index: 0; }
 .eventzoid-free-gap {
   color: var(--text-muted);
   font-size: 10px;
