@@ -91,9 +91,13 @@ function fixture(openBrowser = async () => {}) {
   const taskOptions = { exports: {} }, taskComposer = { exports: {} }, taskList = { exports: {} };
   new Function("require", "module", "calendar", fs.readFileSync(path.join(__dirname, "../src/task-options.js"), "utf8"))(
     dependencies, taskOptions, calendar);
-  new Function("require", "module", "calendar", "taskOptions", "taskCalendars", "Node",
+  const quickEntry = { exports: {} };
+  new Function("require", "module", "calendar", "quickDates", "taskCalendars",
+    fs.readFileSync(path.join(__dirname, "../src/quick-entry.js"), "utf8"))(
+    dependencies, quickEntry, calendar, require("../src/quick-dates"), require("../src/task-calendars"));
+  new Function("require", "module", "calendar", "taskOptions", "taskCalendars", "Node", "quickEntry",
     fs.readFileSync(path.join(__dirname, "../src/task-composer.js"), "utf8"))(
-    dependencies, taskComposer, calendar, taskOptions.exports, require("../src/task-calendars"), { DOCUMENT_POSITION_FOLLOWING: 4 });
+    dependencies, taskComposer, calendar, taskOptions.exports, require("../src/task-calendars"), { DOCUMENT_POSITION_FOLLOWING: 4 }, quickEntry.exports);
   new Function("require", "module", "calendar", "taskComposer", fs.readFileSync(path.join(__dirname, "../src/task-list.js"), "utf8"))(
     dependencies, taskList, calendar, taskComposer.exports);
   const inbox = { exports: {} };
@@ -1135,4 +1139,84 @@ test("contact tasks retain their own project and survive contact deletion", asyn
   assert.equal(plugin.contacts.tasks("a").length, 1);
   assert.equal(plugin.projects.tasks("p").length, 2);
   assert.equal(draft.options.contactId, undefined);
+});
+
+test("quick entry previews and saves dates, tags and contacts inside a project without changing scope", async () => {
+  const plugin = await projectsFixture({
+    contacts: [{ id: "c", title: "Friday Studio", kind: "business" }, { id: "p", title: "Ada" },
+      { id: "dup1", title: "Jamie" }, { id: "dup2", title: "Jamie" }],
+    projects: [{ id: "web", title: "Website" }],
+  });
+  const calendarId = "work";
+  plugin.taskStore.calendars = [{ id: calendarId, name: "Work" }];
+  const saved = [];
+  plugin.createTask = async (fields, options) => saved.push({ ...fields, ...options });
+  const project = plugin.views.get("eventzoid-projects")({});
+  project.scroller = new Element();
+  project.toolbar = new Element();
+  project.show("web");
+  const composer = project.rows.bottomComposer;
+  const { input, quick, options } = composer;
+  input.setSelectionRange = (from, to) => { input.selectionStart = from; input.selectionEnd = to; };
+  const enter = value => {
+    input.value = value;
+    input.setSelectionRange(value.length, value.length);
+    input.listeners.get("input")({});
+  };
+  const key = k => composer.onKeyDown({ key: k, preventDefault() {}, stopPropagation() {} });
+  enter("Send quote @Friday Studio tomorrow at 9 #client");
+  assert.equal(quick.contact.id, "c");
+  assert.equal(quick.title, "Send quote #client");
+  assert.equal(options.tools.contact.title, "Business · Friday Studio");
+  const date = calendar.dateKey(calendar.addDays(new Date(), 1));
+  assert.equal(options.date, date);
+  await composer.save(calendarId);
+  assert.equal(saved[0].title, "Send quote #client");
+  assert.equal(saved[0].start, date + "T09:00");
+  assert.equal(saved[0].end, date + "T09:30");
+  assert.equal(saved[0].contactId, "c");
+  assert.equal(saved[0].projectId, "web");
+  assert.equal(saved[0].calendarId, calendarId);
+  assert.equal(quick.tokens.length, 0);
+  assert.equal(options.date, null);
+  enter("Ask @Jamie");
+  assert.equal(quick.contact, undefined);
+  assert.equal(quick.title, "Ask @Jamie");
+  assert.equal(quick.items.length, 2);
+  key("Escape");
+  assert.equal(quick.items.length, 0);
+  enter("Ask @ad");
+  key("Enter");
+  assert.equal(options.contactId, "p");
+  assert.equal(input.value, "Ask ");
+  key("Backspace");
+  assert.equal(options.contactId, undefined);
+  assert.equal(input.value, "Ask @ad");
+  enter("Read tomorrow");
+  quick.preview.children[0].click();
+  enter("Read tomorrow at noon");
+  assert.equal(quick.title, "Read tomorrow");
+  assert.equal(options.date, calendar.dateKey(new Date()));
+  enter("Check next");
+  key("ArrowDown");
+  key("Enter");
+  assert.equal(input.value, "Check next weekend ");
+  key("Backspace");
+  assert.equal(input.value, "Check next");
+  enter("Send #new-tag");
+  key("Enter");
+  assert.equal(input.value, "Send #new-tag ");
+  enter("Call tomorrow at 10");
+  quick.commit("schedule");
+  assert.equal(input.value, "Call");
+  assert.equal(options.chosenDate, date);
+  assert.equal(options.startTime, "10:00");
+  options.chosenDate = "2027-01-03";
+  await composer.save(calendarId);
+  assert.equal(saved[1].start, "2027-01-03T10:00");
+  assert.equal(saved[1].contactId, undefined);
+  enter("today");
+  await composer.save(calendarId);
+  assert.equal(saved.length, 2);
+  assert.match(composer.status.textContent, /task name/);
 });

@@ -108,6 +108,16 @@ Use a task’s tree button in Day to add a subtask, move it under another task i
 
 ### Quick add and task views
 
+Type `Send invoice tomorrow at 9 @Alex #work` in the task name. The composer previews the date and time, links a matching contact and keeps the tag on the Markdown checkbox. Tap a highlighted phrase or its preview to keep the wording in the title instead. Open **Schedule** to adjust the preview.
+
+- **Dates** include `today` (`tod`), `tomorrow` (`tom`, `tmr`), `day after tomorrow`, `fri`, `next Friday`, `this weekend`, `next weekend` (`nwe`), `next week` (`nw`), `next month`, `in 3 days`, `in 2 weeks` and `in 1 month`. Use `25 Dec`, `December 25` or `25/12` for the next occurrence of a specific day.
+- A weekday includes today. **Next** uses the following Monday-based week. **This weekend** follows the Weekend shortcut and **next weekend** is seven days later. **Next month** picks the first day of that month.
+- **Times** such as `at 10`, `10am`, `14:30` and `noon` use the configured event duration on the selected day or today. For a same-day range use `10:00-11:30` or `from 2pm to 4pm`. Use **Repeat** for repeating tasks.
+- **Contacts and tags** use `@` to find a saved person or business and `#` to find or create a tag. A unique full contact name links automatically. A draft on a contact’s page keeps that contact. Mobile can use contacts saved in the vault by desktop.
+- **Suggestions** appear as you type. Tap a result or use **↑/↓** and **Enter** to accept it. **Escape** closes the list. **Backspace** immediately after a selection restores the previous text. With the list closed, **Enter** saves.
+
+#### Task controls and views
+
 - In a task title, **Tab** nests the draft under the task above it. **Shift+Tab** moves it up one level. When the draft cannot move in that direction, the shortcut moves keyboard focus as usual.
 - In Day, **New task** opens the full task editor and preserves any inline draft. In Inbox, **New task** focuses the inline composer. Task scheduling supports a time range, daily or weekly repeats and an optional end date. **New habit** opens a separate dialog for the selected day with a name, description, label, weekdays and time slots. The task draft stays in place. Missed habits stay unchecked on that day. Unfinished recurring tasks can appear in Overdue.
 - Inbox also includes Markdown checkboxes from regular notes. Click a title to jump to the source line. Checking or reopening a row changes only the checkbox marker. EventZoid skips managed calendar notes during discovery and adds no metadata to regular notes.

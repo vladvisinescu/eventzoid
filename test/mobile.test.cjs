@@ -6,7 +6,7 @@ const bundle = require("../scripts/build.cjs");
 
 async function mobile() {
   const files = new Map(), views = new Map(), commands = new Map();
-  const data = { projects: [{ id: "p" }], savedWorkspaces: [{ name: "Desktop" }], contacts: [{ id: "c" }] };
+  const data = { projects: [{ id: "p" }], savedWorkspaces: [{ name: "Desktop" }], contacts: [{ id: "c", title: "Studio", kind: "business" }, { id: "a", title: "Alex" }] };
   const vault = {
     on() {},
     getMarkdownFiles: () => [...files.values()].filter(f => f.extension === "md"),
@@ -141,4 +141,18 @@ test("unloading before mobile layout restoration does not open a journal", async
   plugin.onunload();
   plugin.openDay = () => assert.fail("Plugin already unloaded");
   await plugin.app.workspace.ready();
+});
+
+test("mobile can assign a saved contact without opening a desktop directory or writing plugin settings", async () => {
+  const { plugin, data } = await mobile();
+  const prior = structuredClone(data);
+  assert.equal(plugin.contacts.sorted[0].title, "Alex");
+  assert.equal(plugin.contacts.kindOf(plugin.contacts.find("a")).icon, "user");
+  assert.equal(plugin.contacts.kindOf(plugin.contacts.find("c")).icon, "store");
+  const calendarId = await plugin.taskStore.create("Work", "#459F9A");
+  await plugin.refreshTaskCalendars();
+  await plugin.createTask({ title: "Send quote", contactId: "c", start: null, end: null, allDay: false }, { calendarId });
+  assert.equal([...plugin.taskStore.entries.values()][0].editableRecord.contactId, "c");
+  assert.deepEqual(data, prior);
+  plugin.onunload();
 });

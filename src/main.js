@@ -1632,7 +1632,8 @@ class EventEditor {
       projectChoice.value = this.plugin.projects.find(original?.projectId)?.id ?? "";
     }
     let contactChoice;
-    if (calendarChoice && this.plugin.savedContacts?.length) {
+    if (calendarChoice && this.plugin.savedContacts?.length
+      && (!this.plugin.mobile || !original?.contactId || this.plugin.contacts.find(original.contactId))) {
       contactChoice = dropdown(form.createEl("label", { text: "Contact" }));
       contactChoice.createEl("option", { text: "No contact", attr: { value: "" } });
       for (const contact of this.plugin.contacts.sorted) {
@@ -2385,6 +2386,17 @@ module.exports = class EventZoidPlugin extends Plugin {
       .catch(error => console.error("EventZoid could not index", file.path, error));
 
     if (this.mobile) {
+      // Only expose assignment data. Contact editing and directory views stay on desktop.
+      this.savedContacts = (Array.isArray(data.contacts) ? data.contacts : [])
+        .filter(c => typeof c?.id === "string" && c.id && typeof c.title === "string" && c.title.trim())
+        .map(({ id, title, kind, color }) => ({ id, title: title.trim(), kind, color }))
+        .sort((a, b) => a.title.localeCompare(b.title));
+      this.contacts = {
+        sorted: this.savedContacts,
+        find: id => this.savedContacts.find(contact => contact.id === id),
+        kindOf: contact => contact.kind === "business" ? { label: "Business", icon: "store" } : { label: "Person", icon: "user" },
+        shortcut: (parent, contact) => parent.createSpan({ text: contact.title }),
+      };
       this.registerTaskViews();
       this.addCommand({ id: "inbox", name: "Open Inbox", callback: () => this.openInbox() });
       this.addCommand({ id: "task-new", name: "New task", callback: () => this.openInbox({ focusTask: true }) });
@@ -2654,7 +2666,7 @@ module.exports = class EventZoidPlugin extends Plugin {
 
   redraw() {
     this.projects?.refresh();
-    this.contacts?.refresh();
+    this.contacts?.refresh?.();
     for (const view of this.homeViews?.() ?? []) {
       view.render();
       view.eventInspector?.renderContext();

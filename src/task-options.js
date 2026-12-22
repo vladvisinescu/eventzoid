@@ -48,7 +48,9 @@ class TaskOptions {
     }, true);
   }
 
-  get date() {
+  get date() { return this.composer.quick?.date ?? this.baseDate; }
+
+  get baseDate() {
     return this.chosenDate === undefined ? this.composer.day ?? null : this.chosenDate;
   }
 
@@ -63,7 +65,7 @@ class TaskOptions {
     this.tools.project.title = project ? "Project · " + project.title : "Project";
     if (this.active === "project" && this.projectSnapshot !== this.plugin.savedProjects) this.open("project", false);
     const contactScope = this.composer.list.contactId;
-    const contact = this.plugin.contacts?.find(contactScope ?? this.contactId);
+    const contact = this.plugin.contacts?.find(contactScope ?? this.composer.quick?.contact?.id ?? this.contactId);
     if (!contact) this.contactId = undefined;
     const tool = this.tools.contact;
     tool.hidden = !this.plugin.savedContacts?.length;
@@ -104,6 +106,7 @@ class TaskOptions {
   }
 
   open(key, focus = true) {
+    this.composer.quick?.commit(key);
     this.active = key;
     this.refreshMatches = null;
     this.panel.empty();
@@ -159,11 +162,12 @@ class TaskOptions {
 
   taskTiming() {
     const day = this.date;
-    if (!day || (!this.startTime && !this.endTime)) return { start: day, end: day, allDay: Boolean(day) };
-    if (!this.startTime || !this.endTime || this.startTime >= this.endTime) {
+    const { startTime, endTime } = this.composer.quick?.time ?? this;
+    if (!day || (!startTime && !endTime)) return { start: day, end: day, allDay: Boolean(day) };
+    if (!startTime || !endTime || startTime >= endTime) {
       throw new Error("Choose a start time and a later end time.");
     }
-    return { start: day + "T" + this.startTime, end: day + "T" + this.endTime, allDay: false };
+    return { start: day + "T" + startTime, end: day + "T" + endTime, allDay: false };
   }
 
   renderRepeat() {

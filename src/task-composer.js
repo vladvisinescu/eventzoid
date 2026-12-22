@@ -12,7 +12,8 @@ class TaskComposer {
     this.left = this.arrow(arrows, "Outdent task", "arrow-left", () => this.outdent());
     this.right = this.arrow(arrows, "Indent task", "arrow-right", () => this.indent());
     const editor = this.form.createDiv("eventzoid-task-editor");
-    this.input = editor.createEl("input", {
+    const field = editor.createDiv("eventzoid-quick-field");
+    this.input = field.createEl("input", {
       cls: "eventzoid-task-composer-title",
       attr: { type: "text", required: "", placeholder: "Task name", "aria-label": "Task name", autocomplete: "off", enterkeyhint: "done" },
     });
@@ -44,6 +45,7 @@ class TaskComposer {
     setIcon(this.add.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     this.add.createSpan({ text: "Add" });
     this.options = new TaskOptions(this);
+    this.quick = new quickEntry.QuickEntry(this, field);
     if (this.plugin.mobile) {
       const description = this.options.bar.createEl("button", {
         text: "Description", attr: { type: "button", "aria-label": "Add task description" },
@@ -54,7 +56,9 @@ class TaskComposer {
       });
     }
     this.status = this.form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
-    this.input.addEventListener("input", () => {
+    this.input.addEventListener("input", event => {
+      if (!event?.isComposing) this.quick.changed();
+      else this.quick.close();
       this.status.empty();
       this.updateControls();
     });
@@ -219,6 +223,7 @@ class TaskComposer {
 
   onKeyDown(event) {
     if (this.saving || event.isComposing || event.ctrlKey || event.metaKey) return;
+    if (this.quick?.keydown(event)) return;
     if (event.key === "Tab" && !event.altKey) {
       const moved = event.shiftKey ? this.outdent() : this.indent();
       if (moved) {
@@ -251,19 +256,23 @@ class TaskComposer {
     const { input, status, day } = this;
     const draft = input.value;
     if (!draft.trim() || this.saving) return;
+    this.quick.close();
+    const clean = this.quick.title;
+    if (!clean || (this.quick.tokens.length && !taskCalendars.taskText(clean).text)) return status.setText("Enter a task name or dismiss the highlighted shortcut.");
     const date = this.options.date;
     const repeat = this.options.repeat;
     if (repeat && date && !calendar.readRepeat(repeat, { start: date })) {
       return status.setText("Choose weekdays and an end date on or after the start.");
     }
     if (repeat && !date) return status.setText("Choose a start date for this repeating task.");
-    const title = taskCalendars.taggedTitle(draft, this.options.tags);
+    const title = taskCalendars.taggedTitle(clean, this.options.tags);
     const description = this.description.value.trim();
     const position = this.placement?.position;
     const placement = this.anchor && { anchorId: this.anchor.event.shadowId, position };
     const projectId = this.list.projectId ?? this.options.projectId;
-    const contactId = this.list.contactId ?? this.options.contactId;
-    const key = JSON.stringify([calendarId, projectId, contactId, date, placement, title, description, repeat, this.options.startTime, this.options.endTime]);
+    const contactId = this.list.contactId ?? this.quick.contact?.id ?? this.options.contactId;
+    const { startTime, endTime } = this.quick.time ?? this.options;
+    const key = JSON.stringify([calendarId, projectId, contactId, date, placement, title, description, repeat, startTime, endTime]);
     if (this.attempt?.key !== key) this.attempt = { key, id: randomUUID() };
     const { id } = this.attempt;
     this.saving = true;
@@ -284,6 +293,7 @@ class TaskComposer {
       this.options.projectId = undefined;
       this.options.contactId = undefined;
       this.options.chosenDate = undefined;
+      this.quick.reset();
       this.attempt = null;
       if ((position === "after" || position === "first-child") && this.day === day) {
         const inserted = this.list.rows.find(({ event }) => event.shadowId === id);

@@ -39,6 +39,7 @@ const bundle = [
   })() : require("node:crypto");`,
   bundleModule("calendar"), desktop("google"), desktop("weather"),
   bundleModule("habits"), bundleModule("pickers"), bundleModule("dialogs"), desktop("scratch"), bundleModule("hours"), bundleModule("journal"),
+  bundleModule("quick-dates", "quickDates"), bundleModule("quick-entry", "quickEntry"),
   bundleModule("task-options", "taskOptions"), bundleModule("task-composer", "taskComposer"), bundleModule("task-list", "taskList"), bundleModule("day"), bundleModule("inbox"),
   bundleModule("note-tasks", "noteTasks"), bundleModule("task-calendars", "taskCalendars"), desktop("workspaces"), desktop("projects"), desktop("contacts"),
   desktop("todoist"), desktop("opentodo"), desktop("zoho"), desktop("integrations"),
