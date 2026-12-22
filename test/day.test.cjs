@@ -243,10 +243,10 @@ test("Day lists timed and all-day tasks below Habits and manages them in place",
   const taskToolbar = tasks.children[0];
   assert.equal(view.newButton.options.cls, "eventzoid-cta");
   assert.equal(taskToolbar.children[1].options.cls, "eventzoid-cta is-compact");
-  taskToolbar.children[1].events.click();
   const draft = view.taskRows.bottomComposer.input;
-  assert.equal(draft.focused, true);
   draft.value = "Keep this task draft";
+  taskToolbar.children[1].events.click();
+  assert.deepEqual(actions.at(-1), ["new"]);
   view.leaf.view = view;
   let created;
   plugin.habits = {
@@ -272,7 +272,7 @@ test("Day lists timed and all-day tasks below Habits and manages them in place",
   assert.equal(created.slots[0].time, null);
   assert.equal(view.routineDialog, null);
   assert.equal(draft.value, "Keep this task draft");
-  assert.deepEqual(actions, [["complete", "timed", true], ["edit", "Meet Alex"]]);
+  assert.deepEqual(actions, [["complete", "timed", true], ["edit", "Meet Alex"], ["new"]]);
   view.taskRows.collapsedTasks.add(events.find((event) => event.shadowId === "all-day").noteKey);
   view.renderAllDayEvents();
   const [collapsed] = view.taskList.children;

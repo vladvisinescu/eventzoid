@@ -166,7 +166,7 @@ class DayView extends MarkdownView {
     const newTask = taskBar.createEl("button", { cls: "eventzoid-cta is-compact", attr: { type: "button" } });
     setIcon(newTask.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     newTask.createSpan({ text: "New task" });
-    newTask.addEventListener("click", () => this.taskRows.startDraft());
+    newTask.addEventListener("click", () => this.plugin.eventEditorFor(this).editEvent());
     this.overdue = tasks.createEl("details", { cls: "eventzoid-day-overdue" });
     this.overdueTitle = this.overdue.createEl("summary");
     const overdueList = this.overdue.createDiv("eventzoid-day-task-list");
