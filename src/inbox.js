@@ -1,5 +1,5 @@
 const { ItemView, Notice, setIcon } = require("obsidian");
-const { randomUUID } = require("node:crypto");
+const { randomUUID } = typeof identifiers === "undefined" ? require("node:crypto") : identifiers;
 const { civilDate, civilIndex, moveEventToDay, startOfDay } = calendar;
 const { TaskList } = taskList;
 
@@ -46,6 +46,10 @@ class InboxView extends ItemView {
       return { button, panel, key };
     });
     [this.inboxPanel, this.upcomingPanel, this.tagPanel] = this.tabs.map(({ panel }) => panel);
+    if (this.plugin.mobile) {
+      const day = toolbar.createEl("button", { text: "Day", cls: "eventzoid-cta is-compact", attr: { type: "button" } });
+      day.addEventListener("click", () => this.plugin.openDay());
+    }
     this.newTaskButton = toolbar.createEl("button", { cls: "eventzoid-cta is-compact", attr: { type: "button", "aria-label": "New task" } });
     setIcon(this.newTaskButton.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     this.newTaskButton.createSpan({ text: "New task" });
@@ -151,7 +155,7 @@ class InboxView extends ItemView {
     const body = element.createDiv("eventzoid-upcoming-group-body");
     const list = body.createDiv("eventzoid-day-task-list");
     const taskRows = new TaskList(this, list, () => this.renderUpcoming(), body, { deferComposer: true, upcoming: true });
-    taskRows.enableDateDrop(element, day && ((event, card, pointer) => this.rescheduleTask(event, day, card, pointer)));
+    if (!this.plugin.mobile) taskRows.enableDateDrop(element, day && ((event, card, pointer) => this.rescheduleTask(event, day, card, pointer)));
     if (day) {
       const add = header.createEl("button", { cls: "eventzoid-upcoming-add eventzoid-task-text-action", attr: {
         type: "button", "aria-label": "Add task for " + dateLabel.format(civilDate(day)),

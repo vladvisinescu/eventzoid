@@ -1,5 +1,5 @@
 const { Notice, setIcon } = require("obsidian");
-const { randomUUID } = require("node:crypto");
+const { randomUUID } = typeof identifiers === "undefined" ? require("node:crypto") : identifiers;
 const { TaskOptions } = taskOptions;
 
 class TaskComposer {
@@ -44,6 +44,15 @@ class TaskComposer {
     setIcon(this.add.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     this.add.createSpan({ text: "Add" });
     this.options = new TaskOptions(this);
+    if (this.plugin.mobile) {
+      const description = this.options.bar.createEl("button", {
+        text: "Description", attr: { type: "button", "aria-label": "Add task description" },
+      });
+      description.addEventListener("click", () => {
+        this.description.hidden = false;
+        this.description.focus();
+      });
+    }
     this.status = this.form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
     this.input.addEventListener("input", () => {
       this.status.empty();
@@ -181,7 +190,7 @@ class TaskComposer {
     this.left.title = "Outdent task (Shift+Tab)";
     const parent = this.parentId && this.plugin.taskStore.entries.get(this.parentId)?.editableRecord.title;
     this.input.setAttribute("aria-description", (parent ? "Subtask of " + parent + ". " : "")
-      + "Shift+Enter adds a description. Tab indents. Shift+Tab outdents. Use Up or Down to move the draft.");
+      + (this.plugin.mobile ? "Use Description to add details." : "Shift+Enter adds a description. Tab indents. Shift+Tab outdents. Use Up or Down to move the draft."));
   }
 
   move(anchor, position) {

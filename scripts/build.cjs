@@ -6,8 +6,13 @@ const root = path.join(__dirname, "..");
 const target = path.join(root, "dist", "eventzoid");
 const read = (file) => fs.readFileSync(path.join(root, "src", file), "utf8");
 
-function bundleModule(name, binding = name) {
-  return `const ${binding} = (() => {\nconst module = { exports: {} };\n${read(name + ".js")}\nreturn module.exports;\n})();`;
+// Do not evaluate desktop integrations (or their Node/Electron imports) on mobile.
+function desktop(name, binding = name) {
+  return bundleModule(name, binding, "onMobile ? undefined : ");
+}
+
+function bundleModule(name, binding = name, guard = "") {
+  return `const ${binding} = ${guard}(() => {\nconst module = { exports: {} };\n${read(name + ".js")}\nreturn module.exports;\n})();`;
 }
 
 // Keep the preview in the normal three-file package, initialized on first use.
@@ -16,23 +21,37 @@ const mapBundle = buildSync({
   bundle: true, minify: true, write: false, format: "iife", globalName: "memoMap",
 }).outputFiles[0].text;
 
-fs.mkdirSync(target, { recursive: true });
-fs.writeFileSync(path.join(target, "main.js"), [
+const mobileIdentifiers = buildSync({
+  entryPoints: [path.join(root, "src/mobile-identifiers.mjs")],
+  platform: "browser", bundle: true, minify: true, write: false, format: "iife", globalName: "mobileIdentifiers",
+}).outputFiles[0].text;
+
+const bundle = [
   '"use strict";', `let mapModule; function getMemoMap() {
     if (mapModule) return mapModule;
     ${mapBundle}
     return mapModule = memoMap;
   }`,
-  bundleModule("calendar"), bundleModule("google"), bundleModule("weather"),
-  bundleModule("habits"), bundleModule("pickers"), bundleModule("dialogs"), bundleModule("scratch"), bundleModule("hours"), bundleModule("journal"),
+  `const onMobile = require("obsidian").Platform.isMobile;
+  const identifiers = onMobile ? (() => {
+    ${mobileIdentifiers}
+    return mobileIdentifiers;
+  })() : require("node:crypto");`,
+  bundleModule("calendar"), desktop("google"), desktop("weather"),
+  bundleModule("habits"), bundleModule("pickers"), bundleModule("dialogs"), desktop("scratch"), bundleModule("hours"), bundleModule("journal"),
   bundleModule("task-options", "taskOptions"), bundleModule("task-composer", "taskComposer"), bundleModule("task-list", "taskList"), bundleModule("day"), bundleModule("inbox"),
-  bundleModule("note-tasks", "noteTasks"), bundleModule("task-calendars", "taskCalendars"), bundleModule("workspaces"), bundleModule("projects"), bundleModule("contacts"),
-  bundleModule("todoist"), bundleModule("opentodo"), bundleModule("zoho"), bundleModule("integrations"),
-  bundleModule("overview"), bundleModule("brain-dump", "brainDump"), bundleModule("home"),
-  bundleModule("assist"), bundleModule("event-links-prototype", "eventLinksPrototype"),
-  bundleModule("codex-sessions-prototype", "codexSessionsPrototype"), read("main.js"),
-].join("\n\n"));
-for (const file of ["manifest.json", "styles.css"]) {
-  fs.copyFileSync(path.join(root, file), path.join(target, file));
+  bundleModule("note-tasks", "noteTasks"), bundleModule("task-calendars", "taskCalendars"), desktop("workspaces"), desktop("projects"), desktop("contacts"),
+  desktop("todoist"), desktop("opentodo"), desktop("zoho"), desktop("integrations"),
+  bundleModule("overview"), desktop("brain-dump", "brainDump"), desktop("home"),
+  desktop("assist"), desktop("event-links-prototype", "eventLinksPrototype"),
+  desktop("codex-sessions-prototype", "codexSessionsPrototype"), read("main.js"),
+].join("\n\n");
+module.exports = bundle;
+if (require.main === module) {
+  fs.mkdirSync(target, { recursive: true });
+  fs.writeFileSync(path.join(target, "main.js"), bundle);
+  for (const file of ["manifest.json", "styles.css"]) {
+    fs.copyFileSync(path.join(root, file), path.join(target, file));
+  }
+  console.log("Built dist/eventzoid");
 }
-console.log("Built dist/eventzoid");

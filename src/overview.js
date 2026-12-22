@@ -27,6 +27,7 @@ function schedule(events, day, now = Date.now()) {
 
 function noteIdentity(event) {
   const identity = JSON.stringify([event.noteTask.file.path, event.noteTask.line, event.title]);
+  if (typeof identifiers !== "undefined" && identifiers.sha256Hex) return identifiers.sha256Hex(identity);
   return require("node:crypto").createHash("sha256").update(identity).digest("hex");
 }
 

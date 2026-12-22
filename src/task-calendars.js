@@ -1,4 +1,4 @@
-const { randomUUID } = require("node:crypto");
+const { randomUUID } = typeof identifiers === "undefined" ? require("node:crypto") : identifiers;
 
 const TASK_FOLDER = "EventZoid Tasks";
 const TASK_COLORS = [

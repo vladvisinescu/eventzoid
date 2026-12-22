@@ -4,7 +4,13 @@ EventZoid is an Obsidian Desktop calendar with Google and Zoho calendars, a Todo
 
 ## Build and test
 
-Install dependencies with `pnpm install --frozen-lockfile`, then run `node scripts/build.cjs` and `node --test`. The plugin package is built in `dist/eventzoid/`. For a manual install, copy that folder into the test vault’s `.obsidian/plugins/`, then enable **EventZoid** under **Settings → Community plugins**. Open it with **EventZoid: Open week view** in the command palette.
+Install dependencies with `pnpm install --frozen-lockfile`, then run `node scripts/build.cjs` and `node --test`. The plugin package is built in `dist/eventzoid/`. For a manual install, copy that folder into the test vault’s `.obsidian/plugins/`, then enable **EventZoid** under **Settings → Community plugins**. On desktop, run **EventZoid: Open week view** in the command palette.
+
+## Mobile
+
+Enable EventZoid in Community plugins. The mobile app opens today’s Day view when the vault loads. Tap **Inbox** in the top bar and **Day** to return to the date you were viewing. You can also run **EventZoid: Open Inbox**, **EventZoid: New task**, or **EventZoid: Open Day** from the command palette. Inbox includes Upcoming and Tags. Tap a task to edit it, or tap its checkbox to mark it done. In a new vault, the first task prompts you to name a task calendar, the Markdown file that stores the list.
+
+Day includes the journal, habits, overdue tasks and scheduled tasks. Opening Day creates the selected date’s journal if it doesn’t exist. Mobile uses the same vault files as desktop. Week, Memo, project and contact management, Assist and external integrations run only on desktop.
 
 ## OpenTodo
 

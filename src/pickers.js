@@ -1,5 +1,5 @@
 const { setIcon } = require("obsidian");
-const { randomUUID } = require("node:crypto");
+const { randomUUID } = typeof identifiers === "undefined" ? require("node:crypto") : identifiers;
 
 const { addDays, civilDate, clockMinutes, dateKey, minutesOfDay, mondayOf, timeLabel } = calendar;
 const openPickers = new WeakMap();

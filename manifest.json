@@ -1,9 +1,9 @@
 {
   "id": "eventzoid",
   "name": "EventZoid",
-  "version": "0.10.9",
+  "version": "0.10.11",
   "minAppVersion": "1.11.5",
   "description": "A weekly calendar with local task calendars and dated notes.",
   "author": "Vlad Visinescu",
-  "isDesktopOnly": true
+  "isDesktopOnly": false
 }

@@ -1,5 +1,5 @@
-const { ItemView, MarkdownView, Plugin, Notice, TFile, setIcon } = require("obsidian");
-const { randomUUID } = require("node:crypto");
+const { ItemView, MarkdownView, Plugin, Platform, Notice, TFile, setIcon } = require("obsidian");
+const { randomUUID } = typeof identifiers === "undefined" ? require("node:crypto") : identifiers;
 
 const {
   DAYS, MINUTES_PER_DAY, readSchedule, visibleTimeRange, minutesOfDay, addDays, mondayOf, sameDay, dateKey,
@@ -9,15 +9,15 @@ const {
 } = calendar;
 const {
   GoogleCalendar, googleCalendarVisible, googleCalendarWritable, parseGoogleClient, openBrowser, GOOGLE_SETUP_URL, CALENDAR_API_SETUP,
-} = google;
-const { ScratchView, SCRATCH_VIEW_TYPE, SCRATCH_FOLDER } = scratch;
-const { Weather, readWeatherLocation, WEATHER_SOURCE } = weather;
+} = google ?? {};
+const { ScratchView, SCRATCH_VIEW_TYPE, SCRATCH_FOLDER } = scratch ?? {};
+const { Weather, readWeatherLocation, WEATHER_SOURCE } = weather ?? {};
 const { DayView, DAY_VIEW_TYPE, TYPE_PROPERTY } = day;
 const { InboxView, INBOX_VIEW_TYPE } = inbox;
 const { dropdown, renderHoursSettings } = hours;
 const { createPickerField } = pickers;
 const { RoutineStore, routineMinute, windowHours } = habits;
-const { ASSIST_FIELDS, LlamaClient, readAssistSettings, readWeekNotes } = assist;
+const { ASSIST_FIELDS, LlamaClient, readAssistSettings, readWeekNotes } = assist ?? {};
 
 const VIEW_TYPE = "eventzoid-week";
 const LEGACY_NOTES_VIEW_TYPE = "eventzoid-day-notes";
@@ -1656,7 +1656,7 @@ class EventEditor {
     }
     const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "alert" } });
     const save = dialogs.submit(form, dialog, creator ? "Create task event" : "Save");
-    if (event?.taskUnscheduled) {
+    if (event?.taskUnscheduled || (this.plugin.mobile && event?.taskCalendarId)) {
       const heading = dialog.querySelector(".eventzoid-dialog-heading");
       const remove = heading.createEl("button", {
         cls: "clickable-icon eventzoid-task-delete", attr: { type: "button", "aria-label": "Delete task", title: "Delete task" },
@@ -2342,6 +2342,7 @@ class EventInspector {
 
 module.exports = class EventZoidPlugin extends Plugin {
   async onload() {
+    this.mobile = Boolean(Platform?.isMobile);
     const data = (await this.loadData()) ?? {};
     this.schedule = readSchedule(data.schedule);
     const placement = data.showRoutines === false ? "hidden" : data.weekHabitPlacement;
@@ -2353,18 +2354,20 @@ module.exports = class EventZoidPlugin extends Plugin {
       .filter(([, visible]) => typeof visible === "boolean"));
     this.googleVisibility = Object.fromEntries(Object.entries(data.googleVisibility ?? {})
       .filter(([, visible]) => typeof visible === "boolean"));
-    this.weatherLocation = readWeatherLocation(data.weatherLocation);
-    this.weather = new Weather();
-    this.assistModel = typeof data.assistModel === "string" ? data.assistModel : "";
-    this.assistSettings = Object.fromEntries(Object.entries(data.assistSettings ?? {})
-      .filter(([, settings]) => settings && typeof settings === "object"));
-    this.llama = new LlamaClient();
+    if (!this.mobile) {
+      this.weatherLocation = readWeatherLocation(data.weatherLocation);
+      this.weather = new Weather();
+      this.assistModel = typeof data.assistModel === "string" ? data.assistModel : "";
+      this.assistSettings = Object.fromEntries(Object.entries(data.assistSettings ?? {})
+        .filter(([, settings]) => settings && typeof settings === "object"));
+      this.llama = new LlamaClient();
+    }
     this.stateWrites = Promise.resolve();
-    this.savedWorkspaces = workspaces.readWorkspaces(data.savedWorkspaces);
+    if (!this.mobile) this.savedWorkspaces = workspaces.readWorkspaces(data.savedWorkspaces);
     this.noteCompletions = data.noteCompletions ?? {};
     this.notes = new Map();
     this.noteEditors = new WeakMap();
-    this.google = new GoogleCalendar(this.app.secretStorage);
+    if (!this.mobile) this.google = new GoogleCalendar(this.app.secretStorage);
     this.habits = new RoutineStore(this.app.vault, (path) => this.ensureNoteFolder(path));
     this.taskStore = new taskCalendars.TaskCalendarStore(this.app.vault, (path) => this.ensureNoteFolder(path), calendar,
       () => ({ taskFormat: "dataview", automaticDates: true }));
@@ -2381,10 +2384,77 @@ module.exports = class EventZoidPlugin extends Plugin {
     const indexTasks = (file, cache, text) => this.noteTasks.index(file, cache, text)
       .catch(error => console.error("EventZoid could not index", file.path, error));
 
-    this.registerView(VIEW_TYPE, (leaf) => new EventZoidView(leaf, this));
-    this.registerView(SCRATCH_VIEW_TYPE, (leaf) => new ScratchView(leaf, this));
+    if (this.mobile) {
+      this.registerTaskViews();
+      this.addCommand({ id: "inbox", name: "Open Inbox", callback: () => this.openInbox() });
+      this.addCommand({ id: "task-new", name: "New task", callback: () => this.openInbox({ focusTask: true }) });
+      this.addCommand({ id: "day", name: "Open Day", callback: () => this.openDay() });
+      this.addRibbonIcon("inbox", "Open EventZoid Inbox", () => this.openInbox());
+      this.addRibbonIcon("calendar-1", "Open EventZoid Day", () => this.openDay());
+    } else {
+      await this.registerDesktop(data);
+    }
+
+    this.app.workspace.onLayoutReady(() => {
+      if (this.stopped) return;
+      this.app.workspace.detachLeavesOfType(LEGACY_NOTES_VIEW_TYPE);
+      const files = this.app.vault.getMarkdownFiles();
+      for (const file of files) this.indexNote(file);
+      // Bound concurrent reads when opening a large vault.
+      const scan = async () => {
+        for (let i = 0; i < files.length && !this.stopped; i += 16) {
+          await Promise.all(files.slice(i, i + 16).map(file => indexTasks(file)));
+        }
+      };
+      void scan();
+      this.redraw();
+      // Wait for restored tabs before choosing today. Resuming the app or
+      // switching from Inbox should leave a manually selected date alone.
+      if (this.mobile) {
+        return this.openDay(dateKey(new Date())).catch(error => {
+          console.error("EventZoid could not open Day on startup", error);
+          new Notice("Could not open EventZoid Day. Try the Open Day command.");
+        });
+      }
+    });
+    this.registerEvent(this.app.metadataCache.on("changed", (file, _data, cache) => {
+      indexTasks(file, cache, _data);
+      if (this.indexNote(file, cache)) this.redraw();
+    }));
+    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
+      if (!(file instanceof TFile)) return;
+      this.noteTasks.forget(file, oldPath);
+      if (file.extension === "md") indexTasks(file);
+      const previous = this.notes.get(oldPath);
+      this.notes.delete(oldPath);
+      const isMarkdown = file.extension.toLowerCase() === "md";
+      // A rename keeps the frontmatter, and Obsidian may not have a cache entry at the new path yet.
+      if (previous && isMarkdown) this.notes.set(file.path, { ...previous, file });
+      if (previous || (isMarkdown && this.indexNote(file))) this.redraw();
+    }));
+    this.registerEvent(this.app.vault.on("delete", (file) => {
+      this.noteTasks.forget(file);
+      if (this.notes.delete(file.path)) this.redraw();
+    }));
+    const refreshTasks = (file, oldPath) => {
+      if (taskCalendars.isTaskCalendarPath(file.path) || taskCalendars.isTaskCalendarPath(oldPath)
+        || file.path === taskCalendars.TASK_FOLDER || oldPath === taskCalendars.TASK_FOLDER) {
+        this.refreshTaskCalendars().catch((error) => console.error("EventZoid could not read task calendars", error));
+      }
+    };
+    for (const event of ["create", "modify", "rename", "delete"]) this.registerEvent(this.app.vault.on(event, refreshTasks));
+    await this.refreshTaskCalendars().catch((error) => console.error("EventZoid could not read task calendars", error));
+  }
+
+  registerTaskViews() {
     this.registerView(DAY_VIEW_TYPE, (leaf) => new DayView(leaf, this));
     this.registerView(INBOX_VIEW_TYPE, (leaf) => new InboxView(leaf, this));
+  }
+
+  async registerDesktop(data) {
+    this.registerView(VIEW_TYPE, (leaf) => new EventZoidView(leaf, this));
+    this.registerView(SCRATCH_VIEW_TYPE, (leaf) => new ScratchView(leaf, this));
+    this.registerTaskViews();
     this.projects = new projects.Projects(this, data.projects);
     this.contacts = new contacts.Contacts(this, data.contacts);
     brainDump.register(this);
@@ -2417,47 +2487,6 @@ module.exports = class EventZoidPlugin extends Plugin {
     this.addRibbonIcon("calendar-1", "Open EventZoid Day", () => this.openDay());
     this.addRibbonIcon("inbox", "Open EventZoid Inbox", () => this.openInbox());
     this.workspaceManager = workspaces.registerWorkspaces(this);
-
-    this.app.workspace.onLayoutReady(() => {
-      this.app.workspace.detachLeavesOfType(LEGACY_NOTES_VIEW_TYPE);
-      const files = this.app.vault.getMarkdownFiles();
-      for (const file of files) this.indexNote(file);
-      // Bound concurrent reads when opening a large vault.
-      const scan = async () => {
-        for (let i = 0; i < files.length && !this.stopped; i += 16) {
-          await Promise.all(files.slice(i, i + 16).map(file => indexTasks(file)));
-        }
-      };
-      void scan();
-      this.redraw();
-    });
-    this.registerEvent(this.app.metadataCache.on("changed", (file, _data, cache) => {
-      indexTasks(file, cache, _data);
-      if (this.indexNote(file, cache)) this.redraw();
-    }));
-    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
-      if (!(file instanceof TFile)) return;
-      this.noteTasks.forget(file, oldPath);
-      if (file.extension === "md") indexTasks(file);
-      const previous = this.notes.get(oldPath);
-      this.notes.delete(oldPath);
-      const isMarkdown = file.extension.toLowerCase() === "md";
-      // A rename keeps the frontmatter, and Obsidian may not have a cache entry at the new path yet.
-      if (previous && isMarkdown) this.notes.set(file.path, { ...previous, file });
-      if (previous || (isMarkdown && this.indexNote(file))) this.redraw();
-    }));
-    this.registerEvent(this.app.vault.on("delete", (file) => {
-      this.noteTasks.forget(file);
-      if (this.notes.delete(file.path)) this.redraw();
-    }));
-    const refreshTasks = (file, oldPath) => {
-      if (taskCalendars.isTaskCalendarPath(file.path) || taskCalendars.isTaskCalendarPath(oldPath)
-        || file.path === taskCalendars.TASK_FOLDER || oldPath === taskCalendars.TASK_FOLDER) {
-        this.refreshTaskCalendars().catch((error) => console.error("EventZoid could not read task calendars", error));
-      }
-    };
-    for (const event of ["create", "modify", "rename", "delete"]) this.registerEvent(this.app.vault.on(event, refreshTasks));
-    await this.refreshTaskCalendars().catch((error) => console.error("EventZoid could not read task calendars", error));
   }
 
   onunload() {
@@ -2480,16 +2509,18 @@ module.exports = class EventZoidPlugin extends Plugin {
 
   async openInbox({ focusTask = false, tag } = {}) {
     const workspace = this.app.workspace;
-    const leaf = workspace.getLeavesOfType(INBOX_VIEW_TYPE)[0] ?? workspace.getRightLeaf(false);
+    const leaf = workspace.getLeavesOfType(INBOX_VIEW_TYPE)[0] ??
+      (this.mobile ? workspace.getLeaf("tab") : workspace.getRightLeaf(false));
     if (!leaf) return;
     if (leaf.getViewState().type !== INBOX_VIEW_TYPE) await leaf.setViewState({ type: INBOX_VIEW_TYPE, active: true });
     await workspace.revealLeaf(leaf);
-    if (focusTask || tag) {
+    if (this.mobile || focusTask || tag) {
       await leaf.loadIfDeferred();
       if (leaf.view instanceof InboxView) {
         workspace.setActiveLeaf(leaf, { focus: false });
         if (tag) leaf.view.showTag(tag);
-        else leaf.view.focusTaskInput();
+        else if (focusTask) leaf.view.focusTaskInput();
+        else leaf.view.selectTab("inbox");
       }
     }
   }
@@ -2520,10 +2551,12 @@ module.exports = class EventZoidPlugin extends Plugin {
     await workspace.revealLeaf(leaf);
     if (existing && type === DAY_VIEW_TYPE) {
       await leaf.loadIfDeferred();
-      if (leaf.view instanceof DayView) await leaf.view.showDay(day ?? leaf.view.key);
+      if (leaf.view instanceof DayView && (!this.mobile || (day && day !== leaf.view.key))) {
+        await leaf.view.showDay(day ?? leaf.view.key);
+      }
     }
     if (type === SCRATCH_VIEW_TYPE) await leaf.loadIfDeferred();
-    workspace.setActiveLeaf(leaf, { focus: true });
+    workspace.setActiveLeaf(leaf, { focus: !this.mobile });
     return leaf;
   }
 
@@ -2919,7 +2952,7 @@ module.exports = class EventZoidPlugin extends Plugin {
   }
 
   eventCard(parent, event, day, onClick, height = 0, dragGeometry = null) {
-    const canDrag = !event.isReschedulePreview && this.canReschedule(event) && (event.allDay || dragGeometry);
+    const canDrag = !this.mobile && !event.isReschedulePreview && this.canReschedule(event) && (event.allDay || dragGeometry);
     const resize = Boolean(canDrag && !event.allDay && dragGeometry?.parent && dragGeometry.minuteHeight > 0);
     const frame = resize ? parent.createDiv("eventzoid-event-frame") : null;
     const tagged = (event.taskCalendarId || event.noteTask) && event.tags?.length && !event.isReschedulePreview;
@@ -2943,7 +2976,7 @@ module.exports = class EventZoidPlugin extends Plugin {
     if (height >= 31) {
       copy.createSpan({ cls: "eventzoid-event-time", text: clock(event.startMs) + "–" + clock(event.endMs) });
     }
-    const count = event.noteTask ? 0 : this.notesForCard(event, day).length;
+    const count = this.mobile || event.noteTask ? 0 : this.notesForCard(event, day).length;
     if (count) {
       card.setAttribute("aria-description", count + (count === 1 ? " event note" : " event notes"));
       const badge = card.createSpan({ cls: "eventzoid-note-count", attr: { "aria-hidden": "true" } });
@@ -3159,6 +3192,16 @@ module.exports = class EventZoidPlugin extends Plugin {
 
   queueSave(update) {
     const write = this.stateWrites.then(async () => {
+      // Mobile only writes note completion dates. Merge into the latest disk
+      // state so a mobile edit cannot clear desktop workspaces or integrations.
+      if (this.mobile) {
+        const data = (await this.loadData()) ?? {};
+        await update(data);
+        await this.saveData(data);
+        this.noteCompletions = data.noteCompletions;
+        this.redraw();
+        return;
+      }
       const state = {
         schedule: { ...this.schedule, days: [...this.schedule.days] },
         weekHabitPlacement: this.weekHabitPlacement,
@@ -3247,7 +3290,7 @@ module.exports = class EventZoidPlugin extends Plugin {
 
   visibleLocalEvents(first, lastExclusive) {
     const entries = this.taskStore.entries;
-    const records = this.shadows.filter((record) => !entries.has(record?.id));
+    const records = this.mobile ? [] : this.shadows.filter((record) => !entries.has(record?.id));
     for (const { record, calendar } of entries.values()) {
       if (record && this.taskVisibility[calendar.id] !== false && !this.isTaskHidden(record.id)) records.push(record);
     }

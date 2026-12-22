@@ -1,5 +1,5 @@
 const { setIcon } = require("obsidian");
-const { randomUUID } = require("node:crypto");
+const { randomUUID } = typeof identifiers === "undefined" ? require("node:crypto") : identifiers;
 const { DAYS, EVENT_DURATIONS, MINUTES_PER_DAY, civilDate, minutesOfDay } = calendar;
 const { groupHabitsByLabel, windowHours } = habits;
 const { createPickerField } = pickers;

@@ -83,8 +83,10 @@ class DayView extends MarkdownView {
       this.status.empty();
 
       this.renderAllDayEvents();
-      this.reloadGoogle();
-      this.reloadZoho();
+      if (!this.plugin.mobile) {
+        this.reloadGoogle();
+        this.reloadZoho();
+      }
       await this.refreshRoutines();
     } catch (error) {
       if (id === this.loadId) {
@@ -112,20 +114,25 @@ class DayView extends MarkdownView {
     }
     dates.createEl("button", { text: "Today", attr: { type: "button" } })
       .addEventListener("click", () => this.go(dateKey(new Date())));
-    this.newButton = dates.createEl("button", { cls: "eventzoid-cta", attr: { type: "button" } });
-    setIcon(this.newButton.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
-    this.newButton.createSpan({ text: "New memo" });
-    this.newButton.addEventListener("click", () => this.plugin.openNewScratchNote(this.leaf));
-    const hours = dates.createEl("button", {
-      cls: "eventzoid-icon-button", attr: { type: "button", "aria-label": "Calendar settings", title: "Calendar settings" },
-    });
-    setIcon(hours, "settings-2");
-    hours.addEventListener("click", () => {
-      if (this.routineDialog?.open) return;
-      const dialog = this.routineFormDialog("Calendar settings");
-      renderHoursSettings(dialog, this.plugin, this.key, "habits");
-      dialog.showModal();
-    });
+    if (this.plugin.mobile) {
+      this.newButton = dates.createEl("button", { text: "Inbox", cls: "eventzoid-cta", attr: { type: "button" } });
+      this.newButton.addEventListener("click", () => this.plugin.openInbox());
+    } else {
+      this.newButton = dates.createEl("button", { cls: "eventzoid-cta", attr: { type: "button" } });
+      setIcon(this.newButton.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
+      this.newButton.createSpan({ text: "New memo" });
+      this.newButton.addEventListener("click", () => this.plugin.openNewScratchNote(this.leaf));
+      const hours = dates.createEl("button", {
+        cls: "eventzoid-icon-button", attr: { type: "button", "aria-label": "Calendar settings", title: "Calendar settings" },
+      });
+      setIcon(hours, "settings-2");
+      hours.addEventListener("click", () => {
+        if (this.routineDialog?.open) return;
+        const dialog = this.routineFormDialog("Calendar settings");
+        renderHoursSettings(dialog, this.plugin, this.key, "habits");
+        dialog.showModal();
+      });
+    }
     this.scroller = main.createDiv("eventzoid-day-scroll");
     const page = this.scroller.createDiv("eventzoid-day-page");
     this.heading = page.createEl("h2");
@@ -252,7 +259,7 @@ class DayView extends MarkdownView {
     const key = this.key;
     if (!this.allDayEvents || this.loadedDay !== key) return;
     const date = civilDate(key);
-    const events = [
+    const events = this.plugin.mobile ? this.plugin.visibleLocalEvents(date, addDays(date, 1)) : [
       ...this.plugin.visibleGoogleEvents(this.googleGroups),
       ...(this.zohoEvents ?? []),
       ...this.plugin.visibleLocalEvents(date, addDays(date, 1)),
@@ -279,6 +286,7 @@ class DayView extends MarkdownView {
       const tasks = this.plugin.includeDaySubtasks(scheduled, date);
       this.taskRows.render(tasks.filter(event => !overdueKeys.has(event.noteKey)), key);
     }
+    if (this.plugin.mobile) return;
     const allDay = placeAllDay(visible.filter((event) => !event.taskCalendarId), [key]);
     this.allDaySection.hidden = !allDay.length && !this.allDayStatus.textContent;
     this.allDayEvents.empty();

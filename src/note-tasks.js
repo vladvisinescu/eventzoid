@@ -1,7 +1,10 @@
 // The metadata cache identifies real list items (including quoted and ordered
 // lists). Keep the original line for optimistic concurrency and lossless edits.
-const { createHash } = require("node:crypto");
-const fingerprint = text => createHash("sha256").update(text.replace(/\r\n/g, "\n")).digest("hex");
+const hashes = typeof identifiers === "undefined" ? require("node:crypto") : identifiers;
+function fingerprint(text) {
+  const normalized = text.replace(/\r\n/g, "\n");
+  return hashes.sha256Hex ? hashes.sha256Hex(normalized) : hashes.createHash("sha256").update(normalized).digest("hex");
+}
 const marker = /^((?:[ \t]*>[ \t]*)*[ \t]*(?:[-+*]|\d+[.)])[ \t]+\[)(.)(\](?:[ \t]+|$))(.*)$/u;
 
 function extract(file, text, items, parseTitle) {

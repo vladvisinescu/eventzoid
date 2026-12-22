@@ -1,4 +1,4 @@
-const { randomUUID } = require("node:crypto");
+const { randomUUID } = typeof identifiers === "undefined" ? require("node:crypto") : identifiers;
 const { civilDate, minutesOfDay, scheduledOn, recordCheckIn } = typeof calendar === "undefined" ? require("./calendar") : calendar;
 
 const HABITS_FOLDER = "EventZoid Habits";

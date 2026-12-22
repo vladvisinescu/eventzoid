@@ -158,6 +158,10 @@ class TaskList {
         this.plugin.noteTasks.open(event.noteTask).catch(error => new Notice(error.message));
         return;
       }
+      if (this.plugin.mobile) {
+        this.plugin.eventEditorFor(this.owner).chooseScope(event, "edit");
+        return;
+      }
       this.plugin.showEventNotes(event, eventDay, this.owner.leaf, click.currentTarget)
         .catch(() => new Notice("Could not open the task details."));
     });
@@ -169,7 +173,7 @@ class TaskList {
     }
     if (!this.inspector && !this.compact) {
       this.plugin.projects?.renderTaskLabel(card, event);
-      if (!isReschedulePreview) this.enableDrag(row, card, event);
+      if (!this.plugin.mobile && !isReschedulePreview) this.enableDrag(row, card, event);
     }
     const details = [];
     if (this.compact) {
@@ -188,13 +192,15 @@ class TaskList {
     }
     card.createSpan({ cls: "eventzoid-day-task-meta", text: details.join(" · ") });
     if (!isReschedulePreview && !this.inspector) {
-      const actions = surface.createDiv("eventzoid-day-task-actions");
       const canAddSubtask = !event.series && !this.flat && (!this.projectId || this.bottomComposer);
+      if (this.plugin.mobile && !canAddSubtask) return row;
+      const actions = surface.createDiv("eventzoid-day-task-actions");
       for (const [label, icon, accessibleLabel, run] of [
         ["Add sub-task", "list-plus", "Add sub-task to " + title, (button) => this.openSubtaskComposer(node, day, button)],
         ["Edit task", "pencil", "Edit task " + title, () => this.plugin.eventEditorFor(this.owner).chooseScope(event, "edit")],
       ]) {
         if (icon === "list-plus" && !canAddSubtask) continue;
+        if (this.plugin.mobile && icon === "pencil") continue;
         const button = actions.createEl("button", {
           cls: "eventzoid-task-text-action",
           attr: { type: "button", title: label, "aria-label": accessibleLabel },

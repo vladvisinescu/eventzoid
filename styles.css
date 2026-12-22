@@ -4774,3 +4774,66 @@ button.eventzoid-home-button { color: var(--text-muted); width: auto; gap: 5px; 
 @container eventzoid-todoist (max-width: 320px) {
   .eventzoid-todoist-toolbar .eventzoid-inbox-tabs button { font-size: 12px; padding-inline: 3px; }
 }
+
+/* Mobile Inbox and Day share the desktop task controls, with touch targets
+   and space for the on-screen keyboard. */
+body.is-mobile .eventzoid-day-view {
+  --input-height: 40px;
+}
+
+body.is-mobile .eventzoid-day-view :is(.eventzoid-day-task-list, .eventzoid-task-composer, .eventzoid-habit-list) {
+  --eventzoid-check-size: 24px;
+  --eventzoid-toggle-size: 26px;
+  --eventzoid-task-gap: 8px;
+}
+
+body.is-mobile .eventzoid-day-view :is(.eventzoid-inbox-scroll, .eventzoid-day-scroll) {
+  scroll-padding-block-end: 80px;
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
+}
+
+body.is-mobile .eventzoid-inbox-view > .eventzoid-day-section-toolbar {
+  min-height: 52px;
+  gap: 5px;
+}
+
+body.is-mobile .eventzoid-inbox-tabs {
+  flex: 1;
+  overflow-x: auto;
+}
+
+body.is-mobile .eventzoid-inbox-tabs button {
+  flex: none;
+  padding-inline: 5px;
+}
+
+body.is-mobile .eventzoid-day-view .eventzoid-cta { min-height: 36px; }
+body.is-mobile .eventzoid-day-view button[hidden] { display: none; }
+body.is-mobile .eventzoid-inbox-view > .eventzoid-day-section-toolbar button[aria-label="New task"] span:last-child {
+  display: none;
+}
+body.is-mobile .eventzoid-day-date-controls { width: 100%; }
+body.is-mobile .eventzoid-day-date-controls .eventzoid-cta { margin-inline-start: auto; }
+body.is-mobile .eventzoid-day-view .eventzoid-day-task-surface:has(> .eventzoid-day-task-actions) {
+  --eventzoid-task-actions-width: 40px;
+  --eventzoid-task-actions-visibility: visible;
+  --eventzoid-task-pill-end-padding: 44px;
+}
+body.is-mobile .eventzoid-day-task-action-label { display: none; }
+body.is-mobile .eventzoid-day-task-actions > button { padding: 0; width: 40px; }
+body.is-mobile .eventzoid-day-view :is(.eventzoid-task-tools, .eventzoid-tag-filters) button {
+  min-height: 34px;
+}
+body.is-mobile .eventzoid-day-view :is(input[type="text"], textarea, select) { font-size: 16px; }
+body.is-mobile .eventzoid-day-view .eventzoid-dialog {
+  --ez-pad: 14px;
+  max-height: calc(100dvh - 40px);
+}
+
+/* Underwater Local insets the mobile tab by 10px. Keep the system safe areas
+   and floating navigation, but take Day and Inbox to the edge of the screen. */
+body.is-mobile .workspace-tab-container:has(.workspace-leaf.mod-active > .workspace-leaf-content:is([data-type="eventzoid-day"], [data-type="eventzoid-inbox"])) {
+  margin: 0;
+  border-radius: 0;
+  background-color: var(--background-primary);
+}

@@ -1,5 +1,5 @@
 const { setIcon } = require("obsidian");
-const { randomUUID } = require("node:crypto");
+const { randomUUID } = typeof identifiers === "undefined" ? require("node:crypto") : identifiers;
 const { dateKey, civilDate, addDays, mondayOf, weekendDate, minutesOfDay } = calendar;
 const shortDate = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
 
@@ -55,7 +55,8 @@ class TaskOptions {
   refresh() {
     const { anchor, saving, calendarId } = this.composer;
     const scope = this.composer.list.projectId;
-    const project = this.plugin.projects.active.find(p => p.id === (scope ?? this.projectId));
+    this.tools.project.hidden = !this.plugin.projects;
+    const project = this.plugin.projects?.active.find(p => p.id === (scope ?? this.projectId));
     if (!project) this.projectId = undefined;
     this.tools.project.disabled = Boolean(saving || scope);
     this.tools.project.lastElementChild.setText(project?.title ?? "Project");
