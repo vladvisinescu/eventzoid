@@ -19,8 +19,6 @@ module.exports = function notices(outputs) {
     const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
     const id = pkg.name + "@" + pkg.version;
     const files = fs.readdirSync(dir).filter(name => /^(license|licence|notice)(\.(md|txt))?$/i.test(name));
-    // format publishes MIT metadata and copyright headers but no LICENSE file.
-    if (id === "format@0.2.2") files.push(path.resolve(__dirname, "licenses/format-0.2.2.txt"));
     if (!files.length) throw new Error("Missing third-party license for " + id);
     const text = files.sort().map(file => fs.readFileSync(path.resolve(dir, file), "utf8").trim()).join("\n");
     packages.push(id + "\n" + text);

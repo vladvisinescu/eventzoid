@@ -211,11 +211,19 @@ Run **EventZoid: Open Memo** or use the Memo ribbon icon. Memo opens the most re
 
 To make your New note shortcut open Memo from anywhere in the vault, move the binding from Obsidian’s **Create new note** to **EventZoid: New memo** in **Settings → Hotkeys**.
 
-**Markmap** toggles a live [mind map](https://github.com/markmap/markmap) for the current Markdown memo. Use a single `#` heading as the root, then add subheadings, nested bullets or tasks to create branches. A list without a heading uses the memo name. Paragraphs appear in note popovers. The preview uses local code and shows alt text for images.
+On desktop, **Mind map** opens a live outline beside the current memo or below it in narrow panes. Use a single `#` heading or a single parent bullet as the root. Otherwise the memo name becomes the title. Add branches with subheadings, nested bullets, numbered lists and tasks. Body paragraphs, properties and fenced code stay in the editor. Images appear as plain labels. The preview runs locally without any extra plugins.
 
-Use **Theme** and **Layout** above the map to preview different styles without editing the memo. Choices last until the memo tab closes or the view reloads. Pick **Use note setting** to restore the YAML value or the default for either dropdown.
+Put ` -- ` between a title and its description to show the description under the branch line. Only the first standalone separator splits the label.
 
-Click a branch circle to fold it, drag to pan, or use the controls to zoom, fit and expand the tree. The top-right button expands the map or brings back the editor. Edit the Markdown to change the map. Only the memo is saved. The preview follows each open memo tab and stacks below the text in narrow panes.
+```md
+- Radio station supply run
+  - Batteries -- Bring two spare sets for the handheld radios.
+  - Radio check -- Call the station before leaving.
+```
+
+**Classic** grows to the right. **Two-sided** alternates branches around the root. Each memo starts in Classic with a maximum text width of **340 px**. Adjust **Wrap at** to change the width for the current tab. Switching tabs preserves these choices until the tab or view closes.
+
+Click a branch to fold it. Drag the background to pan, use the bottom controls to zoom or fit, and use the top-right button to expand the map or return to split view. Edit the Markdown to change the map. The preview follows the Obsidian theme and leaves existing Markmap settings in the file untouched.
 
 **New canvas** saves a `.canvas` file in `EventZoid Scratch/` and opens the native Canvas editor in a Memo tab. Canvases appear in the same date-grouped list as your memos. Enable the built-in **Canvas** plugin to create or open them.
 

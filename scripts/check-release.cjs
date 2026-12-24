@@ -24,8 +24,8 @@ for (const file of ["manifest.json", "styles.css"]) {
 const bundle = read("main.js");
 assert.ok(bundle === require("./build.cjs"), "Stale main.js. Run pnpm build again.");
 assert.ok(bundle.includes("https://github.com/vladvisinescu/eventzoid/tree/" + version));
-assert.match(bundle, /Third-party notices[\s\S]*@markmap\/view@[\s\S]*uuid@/);
-assert.doesNotMatch(bundle, /CodexStatus|registerCodexSessions|codex:\/\/threads|Nocilla/);
+assert.match(bundle, /Third-party notices[\s\S]*@noble\/hashes@[\s\S]*uuid@/);
+assert.doesNotMatch(bundle, /@markmap\/|CodexStatus|registerCodexSessions|codex:\/\/threads|Nocilla/);
 assert.doesNotMatch(read("styles.css"), /eventzoid-codex-/);
 
 // Evaluate the packaged code, including its import guards, without a real vault.

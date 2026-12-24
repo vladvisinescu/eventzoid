@@ -30,7 +30,7 @@ class ScratchView extends MarkdownView {
     this.tabSessions = new WeakMap();
     this.canvasStates = new WeakMap();
     this.mapFiles = new Set();
-    this.mapOverrides = new WeakMap();
+    this.mapSessions = new WeakMap();
     this.selectedFile = null;
     this.noteOpen = Promise.resolve();
     this.creating = false;
@@ -51,7 +51,7 @@ class ScratchView extends MarkdownView {
       attr: { type: "button", title: "Toggle live mind map for this memo", "aria-pressed": "false" },
     });
     setIcon(this.mapButton.createSpan({ attr: { "aria-hidden": "true" } }), "network");
-    this.mapButton.createSpan({ text: "Markmap" });
+    this.mapButton.createSpan({ text: "Mind map" });
     this.mapButton.hidden = true;
     this.mapButton.addEventListener("click", () => {
       const file = this.selectedFile;
@@ -62,7 +62,7 @@ class ScratchView extends MarkdownView {
       this.app.workspace.requestSaveLayout();
     });
     this.mapPanel = this.contentEl.createDiv({
-      cls: "eventzoid-memo-map", attr: { role: "region", "aria-label": "Markmap preview" },
+      cls: "eventzoid-memo-map", attr: { role: "region", "aria-label": "Mind map preview" },
     });
     this.mapPanel.hidden = true;
     const actions = toolbar.createDiv("eventzoid-scratch-actions");
@@ -158,8 +158,8 @@ class ScratchView extends MarkdownView {
     if (!visible) return;
     this.mapFile = file;
     if (!this.map) {
-      if (!this.mapOverrides.has(file)) this.mapOverrides.set(file, {});
-      this.map = getMemoMap().mount(this.mapPanel, this.mapOverrides.get(file));
+      if (!this.mapSessions.has(file)) this.mapSessions.set(file, memoMap.createSession());
+      this.map = memoMap.mount(this.mapPanel, this.mapSessions.get(file), setIcon);
       const expand = this.mapPanel.createEl("button", {
         cls: "eventzoid-map-expand clickable-icon", attr: { type: "button" },
       });
@@ -479,7 +479,7 @@ class ScratchView extends MarkdownView {
       const tabs = this.openTabs.filter((open) => open !== file);
       const active = this.selectedFile === file;
       this.tabSessions.delete(file);
-      this.mapOverrides.delete(file);
+      this.mapSessions.delete(file);
       return { file: active ? tabs[index] ?? tabs.at(-1) ?? null : this.selectedFile, tabs };
     }, focus ? "tab" : null);
   }

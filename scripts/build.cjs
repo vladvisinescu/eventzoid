@@ -18,12 +18,6 @@ function bundleModule(name, binding = name, guard = "") {
   return `const ${binding} = ${guard}(() => {\nconst module = { exports: {} };\n${read(name + ".js")}\nreturn module.exports;\n})();`;
 }
 
-// Keep the preview in the normal three-file package, initialized on first use.
-const mapBundle = buildSync({
-  metafile: true, absWorkingDir: root, entryPoints: [path.join(root, "src/memo-map.mjs")],
-  bundle: true, minify: true, write: false, format: "iife", globalName: "memoMap",
-});
-
 const mobileIdentifiers = buildSync({
   metafile: true, absWorkingDir: root, entryPoints: [path.join(root, "src/mobile-identifiers.mjs")],
   platform: "browser", bundle: true, minify: true, write: false, format: "iife", globalName: "mobileIdentifiers",
@@ -32,25 +26,21 @@ const mobileIdentifiers = buildSync({
 const bundle = [
   `// EventZoid ${version} — MPL-2.0
 // Source and license: https://github.com/vladvisinescu/eventzoid/tree/${version}`,
-  '"use strict";', `let mapModule; function getMemoMap() {
-    if (mapModule) return mapModule;
-    ${mapBundle.outputFiles[0].text}
-    return mapModule = memoMap;
-  }`,
+  '"use strict";',
   `const { Platform } = require("obsidian");
   const identifiers = Platform.isMobile ? (() => {
     ${mobileIdentifiers.outputFiles[0].text}
     return mobileIdentifiers;
   })() : require("node:crypto");`,
   bundleModule("calendar"), desktop("google"), desktop("weather"),
-  bundleModule("habits"), bundleModule("pickers"), bundleModule("dialogs"), bundleModule("scratch"), bundleModule("hours"), bundleModule("journal"),
+  bundleModule("habits"), bundleModule("pickers"), bundleModule("dialogs"), desktop("memo-map", "memoMap"), bundleModule("scratch"), bundleModule("hours"), bundleModule("journal"),
   bundleModule("quick-dates", "quickDates"), bundleModule("quick-entry", "quickEntry"),
   bundleModule("task-options", "taskOptions"), bundleModule("task-composer", "taskComposer"), bundleModule("task-list", "taskList"), bundleModule("day"), bundleModule("inbox"),
   bundleModule("note-tasks", "noteTasks"), bundleModule("task-calendars", "taskCalendars"), desktop("workspaces"), bundleModule("projects"), bundleModule("contacts"),
   desktop("todoist"), desktop("opentodo"), desktop("zoho"), desktop("integrations"),
   bundleModule("overview"), desktop("brain-dump", "brainDump"), desktop("home"),
   desktop("assist"), desktop("event-links-prototype", "eventLinksPrototype"),
-  `(() => {\n${read("main.js")}\n})();`, notices([mapBundle, mobileIdentifiers]),
+  `(() => {\n${read("main.js")}\n})();`, notices([mobileIdentifiers]),
 ].join("\n\n");
 module.exports = bundle;
 if (require.main === module) {
