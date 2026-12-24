@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const { Menu } = require("obsidian");
 
 function cardCorners(card, left, top) {

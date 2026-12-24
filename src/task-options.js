@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const { setIcon } = require("obsidian");
 const { randomUUID } = typeof identifiers === "undefined" ? require("node:crypto") : identifiers;
 const { dateKey, civilDate, addDays, mondayOf, weekendDate, minutesOfDay } = calendar;

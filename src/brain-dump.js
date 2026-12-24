@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const { Modal, Notice, Platform, setIcon } = require("obsidian");
 const { randomUUID } = require("node:crypto");
 const INDENT = "    ";

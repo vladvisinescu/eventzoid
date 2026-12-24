@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const KEY = "eventzoid-todoist";
 const API = "https://api.todoist.com/api/v1/";
 

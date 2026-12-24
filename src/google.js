@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const { createHash, randomBytes } = require("node:crypto");
 const { createServer } = require("node:http");
 const { shell } = require("electron");

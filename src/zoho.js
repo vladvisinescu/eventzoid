@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const { dateKey, civilDate, startOfDay, addDays, civilIndex } = typeof calendar === "undefined" ? require("./calendar") : calendar;
 const KEY = "eventzoid-zoho";
 const REGIONS = { eu: "Europe", com: "United States", in: "India", "com.au": "Australia", "com.cn": "China" };

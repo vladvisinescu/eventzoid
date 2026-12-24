@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MPL-2.0 */
 body {
   /* Use the Appearance accent even when a theme supplies a separate button palette. */
   --eventzoid-cta-accent: var(--color-accent, var(--interactive-accent));

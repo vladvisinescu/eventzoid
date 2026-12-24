@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The core Web Viewer owns the session and the tab, including workspace restore.
 function serverOrigin(value) {
   const url = new URL(value);

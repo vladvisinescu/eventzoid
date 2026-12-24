@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const { ItemView, Modal, Notice, requestUrl, setIcon } = require("obsidian");
 const { openBrowser } = google;
 const { REGIONS, SCOPES } = zoho;

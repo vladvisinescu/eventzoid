@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const { setIcon } = require("obsidian");
 const { dismissPicker } = pickers;
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const { Notice, setIcon } = require("obsidian");
 const { randomUUID } = typeof identifiers === "undefined" ? require("node:crypto") : identifiers;
 const { TaskOptions } = taskOptions;

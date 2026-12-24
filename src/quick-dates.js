@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Work in local calendar days. Never turn a relative date into a UTC timestamp.
 const { DAYS, dateKey, mondayOf, weekendDate, addDays, timeLabel } =
   typeof calendar === "undefined" ? require("./calendar") : calendar;

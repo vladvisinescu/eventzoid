@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const { MarkdownView, Notice, setIcon } = require("obsidian");
 const { randomUUID } = require("node:crypto");
 const { dateKey } = calendar;

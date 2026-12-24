@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const { ItemView, Notice, setIcon } = require("obsidian");
 const { randomUUID } = require("node:crypto");
 const { shell } = require("electron");

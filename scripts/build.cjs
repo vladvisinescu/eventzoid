@@ -1,6 +1,9 @@
+// SPDX-License-Identifier: MPL-2.0
 const fs = require("node:fs");
 const path = require("node:path");
 const { buildSync } = require("esbuild");
+const notices = require("./notices.cjs");
+const { version } = require("../manifest.json");
 
 const root = path.join(__dirname, "..");
 const target = path.join(root, "dist", "eventzoid");
@@ -8,7 +11,7 @@ const read = (file) => fs.readFileSync(path.join(root, "src", file), "utf8");
 
 // Do not evaluate desktop integrations (or their Node/Electron imports) on mobile.
 function desktop(name, binding = name) {
-  return bundleModule(name, binding, "onMobile ? undefined : ");
+  return bundleModule(name, binding, "Platform.isMobile ? undefined : ");
 }
 
 function bundleModule(name, binding = name, guard = "") {
@@ -17,24 +20,26 @@ function bundleModule(name, binding = name, guard = "") {
 
 // Keep the preview in the normal three-file package, initialized on first use.
 const mapBundle = buildSync({
-  entryPoints: [path.join(root, "src/memo-map.mjs")],
+  metafile: true, absWorkingDir: root, entryPoints: [path.join(root, "src/memo-map.mjs")],
   bundle: true, minify: true, write: false, format: "iife", globalName: "memoMap",
-}).outputFiles[0].text;
+});
 
 const mobileIdentifiers = buildSync({
-  entryPoints: [path.join(root, "src/mobile-identifiers.mjs")],
+  metafile: true, absWorkingDir: root, entryPoints: [path.join(root, "src/mobile-identifiers.mjs")],
   platform: "browser", bundle: true, minify: true, write: false, format: "iife", globalName: "mobileIdentifiers",
-}).outputFiles[0].text;
+});
 
 const bundle = [
+  `// EventZoid ${version} — MPL-2.0
+// Source and license: https://github.com/vladvisinescu/eventzoid/tree/${version}`,
   '"use strict";', `let mapModule; function getMemoMap() {
     if (mapModule) return mapModule;
-    ${mapBundle}
+    ${mapBundle.outputFiles[0].text}
     return mapModule = memoMap;
   }`,
-  `const onMobile = require("obsidian").Platform.isMobile;
-  const identifiers = onMobile ? (() => {
-    ${mobileIdentifiers}
+  `const { Platform } = require("obsidian");
+  const identifiers = Platform.isMobile ? (() => {
+    ${mobileIdentifiers.outputFiles[0].text}
     return mobileIdentifiers;
   })() : require("node:crypto");`,
   bundleModule("calendar"), desktop("google"), desktop("weather"),
@@ -45,7 +50,7 @@ const bundle = [
   desktop("todoist"), desktop("opentodo"), desktop("zoho"), desktop("integrations"),
   bundleModule("overview"), desktop("brain-dump", "brainDump"), desktop("home"),
   desktop("assist"), desktop("event-links-prototype", "eventLinksPrototype"),
-  desktop("codex-sessions-prototype", "codexSessionsPrototype"), read("main.js"),
+  desktop("codex-sessions-prototype", "codexSessionsPrototype"), `(() => {\n${read("main.js")}\n})();`, notices([mapBundle, mobileIdentifiers]),
 ].join("\n\n");
 module.exports = bundle;
 if (require.main === module) {

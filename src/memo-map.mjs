@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 import { parse } from "@markmap/parse";
 import { Markmap, resolveViewOptions } from "@markmap/view";
 import { createToolbar } from "@markmap/toolbar";

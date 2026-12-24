@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Bundle browser implementations only. WKWebView may expose getRandomValues
 // without exposing randomUUID or SubtleCrypto on a custom URL scheme.
 export { v4 as randomUUID } from "uuid";

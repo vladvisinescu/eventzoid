@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const { requestUrl } = require("obsidian");
 
 const WEATHER_SOURCE = "https://open-meteo.com/";

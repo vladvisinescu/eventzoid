@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const EVENT_DURATIONS = [15, 30, 60];
 const DEFAULTS = { days: [0, 1, 2, 3, 4], start: "09:00", end: "17:00" };

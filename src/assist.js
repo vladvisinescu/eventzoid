@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const { execFile } = require("node:child_process");
 const { request } = require("node:http");
 const { DAY_FOLDER, stripDayBaseEmbed } = typeof journal === "undefined" ? require("./journal") : journal;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const { MarkdownView, Notice, TFile, setIcon } = require("obsidian");
 const { addDays, civilDate, dateKey, placeAllDay, startOfDay } = calendar;
 const { groupHabitsByLabel, routineMinute, windowHours } = habits;

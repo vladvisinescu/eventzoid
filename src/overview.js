@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const { dateKey, startOfDay, addDays, clock } = typeof calendar === "undefined" ? require("./calendar") : calendar;
 
 function duration(minutes) {

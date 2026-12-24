@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const DAY_FOLDER = "EventZoid Days";
 const LEGACY_BASE_EMBED = `![[${DAY_FOLDER}/Day items.base]]`;
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const { randomUUID } = typeof identifiers === "undefined" ? require("node:crypto") : identifiers;
 const { civilDate, minutesOfDay, scheduledOn, recordCheckIn } = typeof calendar === "undefined" ? require("./calendar") : calendar;
 

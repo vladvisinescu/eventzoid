@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 const { setIcon } = require("obsidian");
 const { randomUUID } = require("node:crypto");
 const { Directory, DirectoryView, action, colorPicker, projectColor, applyProjectColor, trackerUrl, trackerLink } = projects;

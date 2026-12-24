@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The metadata cache identifies real list items (including quoted and ordered
 // lists). Keep the original line for optimistic concurrency and lossless edits.
 const hashes = typeof identifiers === "undefined" ? require("node:crypto") : identifiers;
