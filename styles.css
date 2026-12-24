@@ -7,6 +7,25 @@ body {
   --eventzoid-muted-ink: color-mix(in srgb, var(--eventzoid-cta-accent) 46%, var(--text-normal));
 }
 
+/* CodeMirror draws a separate selection behind the original syntax colors.
+   Native selections can also change the ink, so use a stronger fill there. */
+:is(.workspace-leaf-content[data-type^="eventzoid-"], .eventzoid-dialog, .eventzoid-native-dialog) {
+  --text-selection: #a4cdfa;
+  --eventzoid-selection-bg: #205da6;
+  --eventzoid-selection-text: white;
+
+  .theme-dark & {
+    --text-selection: #285d91;
+    --eventzoid-selection-bg: #86caff;
+    --eventzoid-selection-text: #0c243b;
+  }
+
+  & :not(:where(.cm-content, .cm-content *))::selection {
+    background-color: var(--eventzoid-selection-bg);
+    color: var(--eventzoid-selection-text);
+  }
+}
+
 .workspace-leaf-content[data-type="eventzoid-week"] .view-content.eventzoid {
   --eventzoid-bg: var(--background-primary);
   --eventzoid-surface: var(--background-secondary);
@@ -3460,34 +3479,57 @@ button.eventzoid-day-task-toggle[aria-expanded="false"]:hover {
   padding: 0;
 }
 
-/* Restore Obsidian's native disclosure above the Memo property table in both states. */
-body:not(.no-properties) .workspace-leaf-content .eventzoid-scratch .metadata-container .metadata-properties-heading {
-  align-items: center;
-  block-size: 24px;
-  color: var(--text-muted);
-  display: inline-flex;
-  gap: 5px;
-  inline-size: fit-content;
-  inset: auto;
-  margin: 0 0 4px;
-  padding: 0;
-  position: relative;
+/* The editor already stacks its header items. Give Reading view the same layout. */
+.eventzoid-scratch .markdown-preview-sizer > .mod-header:not(.markdown-embed *) {
+  display: flex;
+  flex-direction: column;
+}
 
-  & .collapse-indicator {
-    color: inherit;
-    opacity: 1;
-    padding: 0;
-    position: static;
+.eventzoid-scratch :is(.cm-sizer, .mod-header):not(.markdown-embed *) > .inline-title {
+  margin-block-end: 0.35em;
+}
+
+/* Keep the native toggle and fields together, above the memo title. */
+body:not(.no-properties) .eventzoid-scratch :is(.cm-sizer, .mod-header):not(.markdown-embed *) > .metadata-container {
+  order: -1;
+  margin-block-end: 12px;
+
+  &.is-collapsed {
+    margin-block-end: 2px;
   }
 
-  & .metadata-properties-title {
-    block-size: auto;
-    clip-path: none;
-    color: inherit;
-    font-size: var(--font-ui-small);
-    inline-size: auto;
-    overflow: visible;
-    position: static;
+  & .metadata-properties-heading {
+    align-items: center;
+    block-size: 20px;
+    color: var(--text-muted);
+    display: flex;
+    gap: 5px;
+    inline-size: fit-content;
+    inset: auto;
+    margin: 0;
+    padding: 0;
+    position: relative;
+
+    & .collapse-indicator {
+      color: inherit;
+      opacity: 1;
+      padding: 0;
+      position: static;
+
+      & svg {
+        color: inherit;
+      }
+    }
+
+    & .metadata-properties-title {
+      block-size: auto;
+      clip-path: none;
+      color: inherit;
+      font-size: var(--font-ui-smaller);
+      inline-size: auto;
+      overflow: visible;
+      position: static;
+    }
   }
 }
 

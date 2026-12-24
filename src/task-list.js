@@ -172,9 +172,11 @@ class TaskList {
       card.createSpan({ cls: "eventzoid-day-task-meta", text: "↗ " + event.calendar });
       return row;
     }
-    if (!this.inspector && !this.compact) {
-      this.plugin.projects?.renderTaskLabel(card, event);
-      if (!this.plugin.mobile && !isReschedulePreview) this.enableDrag(row, card, event);
+    if (!this.inspector && !this.compact) this.plugin.projects?.renderTaskLabel(card, event);
+    // Active projects keep compact date labels but allow the same nesting as Inbox.
+    const activeProject = this.projectId && this.bottomComposer;
+    if (!this.inspector && !this.plugin.mobile && !isReschedulePreview && (!this.compact || activeProject)) {
+      this.enableDrag(row, card, event);
     }
     const details = [];
     if (this.compact) {

@@ -988,6 +988,47 @@ test("projects move complete trees below the composer and keep the disclosure an
   assert.equal(view.taskHeading.textContent, "Tasks · 3");
 });
 
+test("desktop project drag nests an existing task on a center drop", async () => {
+  const plugin = await projectsFixture({ projects: [{ id: "music", title: "Music" }] });
+  const view = plugin.views.get("eventzoid-projects")({});
+  view.toolbar = new Element();
+  view.scroller = new Element();
+  const file = { path: "EventZoid Tasks/Studio.md", basename: "Studio",
+    contents: "---\neventzoid-task-calendar: studio\n---\n" };
+  Object.assign(plugin.app.vault, {
+    getMarkdownFiles: () => [file],
+    read: async source => source.contents,
+    async process(source, edit) { source.contents = edit(source.contents); },
+  });
+  await plugin.taskStore.import("studio", [
+    { id: "mix", title: "Mix", projectId: "music", start: date, end: date, allDay: true },
+    { id: "listen", title: "Listen", projectId: "music", start: null, end: null, allDay: false },
+  ]);
+  await plugin.refreshTaskCalendars();
+  view.show("music");
+  const [parent, child] = view.rows.rows;
+  const card = find(child.row, el => el.classList.contains("eventzoid-event"));
+  const pointer = { dataTransfer: { types: [], setData(type) { this.types.push(type); } },
+    preventDefault() {}, stopPropagation() {}, clientY: 10 };
+  parent.row.getBoundingClientRect = () => ({ top: 0, height: 20 });
+  assert.equal(card.draggable, true);
+  card.listeners.get("dragstart")(pointer);
+  parent.row.listeners.get("dragover")({ ...pointer, clientY: 1 });
+  assert.equal(parent.row.attributes["data-task-drop"], "before");
+  parent.row.listeners.get("dragover")({ ...pointer, clientY: 19 });
+  assert.equal(parent.row.attributes["data-task-drop"], "after");
+  parent.row.listeners.get("dragover")(pointer);
+  assert.equal(parent.row.attributes["data-task-drop"], "inside");
+  await parent.row.listeners.get("drop")(pointer);
+  assert.equal(parent.row.attributes["data-task-drop"], undefined);
+  assert.match(file.contents, /^  - \[ \] Listen /m);
+  view.refresh();
+  assert.equal(view.rows.rows[1].parent, view.rows.rows[0]);
+  assert.equal(plugin.taskStore.entries.get("listen").parentId, "mix");
+  assert.equal(plugin.taskStore.entries.get("listen").editableRecord.projectId, "music");
+  assert.equal(plugin.taskStore.entries.get("mix").editableRecord.start, date);
+});
+
 test("the project row action opens one subtask draft in the parent's calendar and active project", async () => {
   const plugin = await projectsFixture({ projects: [
     { id: "music", title: "Music" }, { id: "old", title: "Old", state: "Finished" },
@@ -1014,6 +1055,7 @@ test("the project row action opens one subtask draft in the parent's calendar an
   assert.equal(draft.options.tools.project.title, "Project · Music");
   view.show("old");
   assert.equal(action(), undefined);
+  assert.equal(view.rows.rows[0].row.listeners.has("drop"), false);
 });
 
 test("project pies follow assigned checkboxes, visibility and reopening without rebuilding titles", async () => {
