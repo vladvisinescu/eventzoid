@@ -748,10 +748,13 @@ test("project colors stay within the preset palette and survive pinning, reload 
   view.scroller = new Element();
   view.edit(pinned);
   const palette = find(view.scroller, el => el.tag === "fieldset");
-  assert.equal(palette.children.filter(el => el.attributes?.type === "radio").length, 9);
+  const swatches = palette.children.filter(el => el.attributes?.type === "radio");
+  assert.equal(new Set(swatches.map(el => el.attributes.value)).size, 18);
   assert.equal(find(palette, el => el.checked).attributes.title, "Teal");
   assert.equal(find(view.scroller, el => el.attributes?.type === "color"), undefined);
-  await restored.projects.save(pinned, { ...pinned, color: "" });
+  await restored.projects.save(pinned, { ...pinned, color: "#75D3AC" });
+  assert.equal(restored.projects.find("studio").color, "#75D3AC");
+  await restored.projects.save(restored.projects.find("studio"), { ...pinned, color: "" });
   assert.equal(restored.projects.find("studio").color, "");
 });
 

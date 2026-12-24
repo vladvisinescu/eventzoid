@@ -8,7 +8,12 @@ const ICON = "folder-kanban";
 const PIN_LIMIT = 3;
 const { dateKey, civilDate } = calendar;
 const states = ["Active", "Parked", "Finished"];
-const projectColors = [["Default", ""], ...taskCalendars.TASK_COLORS];
+const projectColors = [
+  ["Default", ""], ...taskCalendars.TASK_COLORS,
+  ["Rose", "#D76A94"], ["Terracotta", "#C66F50"], ["Honey", "#EBC75B"],
+  ["Olive", "#A2AE55"], ["Mint", "#75D3AC"], ["Sky", "#61BDE3"],
+  ["Indigo", "#6967C9"], ["Mauve", "#AA648E"], ["Slate", "#8293A8"],
+];
 
 function projectColor(value) {
   return projectColors.find(([, color]) => color === value)?.[1] ?? "";

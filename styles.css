@@ -4543,9 +4543,13 @@ a.eventzoid-project-link span:first-child {
   flex-wrap: wrap;
   gap: 9px;
   min-width: 0;
+  max-width: calc(9 * 22px + 8 * 9px + 6px);
   margin: 0;
   padding: 3px;
   border: 0;
+}
+@container eventzoid-inbox (max-width: 309px) {
+  .eventzoid-project-colors { max-width: calc(6 * 22px + 5 * 9px + 6px); }
 }
 .eventzoid-project-colors legend {
   margin-inline-start: -3px;
@@ -4553,7 +4557,8 @@ a.eventzoid-project-link span:first-child {
   font-size: var(--font-ui-small);
 }
 .eventzoid-project-colors legend span { margin-inline-start: 8px; color: var(--text-muted); }
-.eventzoid-project-colors input[type="radio"] {
+.eventzoid-project-colors input[type="radio"],
+.eventzoid-project-colors input[type="radio"]:hover {
   appearance: none;
   cursor: pointer;
   margin: 0;
@@ -4565,6 +4570,7 @@ a.eventzoid-project-link span:first-child {
   background: var(--project-color, linear-gradient(135deg, transparent 46%, var(--text-muted) 46% 54%, transparent 54%));
   box-shadow: none;
 }
+.eventzoid-project-colors input[type="radio"]::after { display: none; }
 .eventzoid-project-colors input[type="radio"]:checked {
   outline: 2px solid var(--text-normal);
   outline-offset: 2px;
@@ -5018,7 +5024,6 @@ body.is-mobile .eventzoid-projects-view .eventzoid-project-line :is(button, a) {
 body.is-mobile .eventzoid-projects-view .eventzoid-project-line button.clickable-icon { min-width: 36px; }
 body.is-mobile .eventzoid-projects-view .eventzoid-project-form input:not([type="radio"], [type="checkbox"]),
 body.is-mobile .eventzoid-inbox-view input[type="search"] { font-size: 16px; }
-body.is-mobile .eventzoid-projects-view .eventzoid-project-colors { flex-wrap: wrap; }
 @container eventzoid-inbox (max-width: 355px) {
   body.is-mobile .eventzoid-inbox-view > .eventzoid-day-section-toolbar { padding-inline: 5px; gap: 3px; }
   body.is-mobile .eventzoid-inbox-tabs button { font-size: 12px; padding-inline: 3px; }
