@@ -546,3 +546,17 @@ test("calendar settings keep display preferences and time windows separate from 
   assert.deepEqual(saved, { night: { start: "22:00", end: "06:00" } });
   assert.equal(dialog.open, false);
 });
+
+test("full editor protects exceptions and linked notes but allows compatible changes", async () => {
+  const { plugin } = fixture();
+  const series = { id: "series", title: "Focus", start: "2026-12-03", end: "2026-12-03", allDay: true,
+    repeat: { type: "weekly", weekdays: [4], until: "" }, exceptions: { "2026-12-10": null } };
+  const event = { shadowId: series.id, series: true };
+  plugin.updateLocalEvent = async (_, __, change) => change(series);
+  const save = repeat => plugin.saveShadow(event, "series", { ...series, title: "Plan" }, repeat, { snapshot: series });
+  await assert.rejects(save(calendar.readRepeat(null)), /skipped/);
+  await assert.rejects(save({ ...series.repeat, weekdays: [5] }), /skipped/);
+  plugin.notes = new Map([["journal", { eventKey: JSON.stringify(["shadow", series.id, "2026-12-17"]) }]]);
+  await assert.rejects(save({ ...series.repeat, until: "2026-12-11" }), /linked notes/);
+  assert.equal((await save({ ...series.repeat, until: "2026-12-24" })).title, "Plan");
+});

@@ -70,7 +70,7 @@ test("mobile creates the first task list, edits and checks tasks, and records ha
   await plugin.updateLocalEvent(event, null, record => ({ ...record, projectId: "p", contactId: "c" }));
   const day = "2026-12-07";
   await plugin.saveShadow(event, "series", { title: "Scheduled", start: day, end: day, allDay: true },
-    { type: "none", weekdays: [], until: "" }, false, calendarId);
+    { type: "none", weekdays: [], until: "" }, { calendarId, snapshot: plugin.taskStore.entries.get(event.shadowId).editableRecord });
   const saved = plugin.taskStore.entries.get(event.shadowId).editableRecord;
   assert.equal(saved.projectId, "p");
   assert.equal(saved.contactId, "c");
@@ -155,5 +155,22 @@ test("mobile can assign a saved contact without opening a desktop directory or w
   await plugin.createTask({ title: "Send quote", contactId: "c", start: null, end: null, allDay: false }, { calendarId });
   assert.equal([...plugin.taskStore.entries.values()][0].editableRecord.contactId, "c");
   assert.deepEqual(data, prior);
+  plugin.onunload();
+});
+
+test("a stale full editor cannot overwrite Markdown changes or move a task back", async () => {
+  const { plugin } = await mobile();
+  const work = await plugin.taskStore.create("Work", "#459F9A");
+  const home = await plugin.taskStore.create("Home", "#459F9A");
+  await plugin.createTask({ title: "Call", description: "First", start: null, end: null, allDay: false }, { calendarId: work });
+  const [event] = plugin.inboxTasks().tasks;
+  const entry = plugin.taskStore.entries.get(event.shadowId);
+  const snapshot = entry.editableRecord;
+  const save = () => plugin.saveShadow(event, "series", { ...snapshot, title: "Later" }, snapshot.repeat, { calendarId: work, snapshot });
+  entry.calendar.file.data = entry.calendar.file.data.replace("First", "Synced");
+  await assert.rejects(save(), /changed/);
+  assert.match(entry.calendar.file.data, /Synced/);
+  await plugin.taskStore.update(event.shadowId, home, task => task);
+  await assert.rejects(save(), /moved/);
   plugin.onunload();
 });

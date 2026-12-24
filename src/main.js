@@ -1608,9 +1608,9 @@ class EventEditor {
       return;
     }
     const editingOccurrence = scope === "occurrence";
-    const original = event && !editingOccurrence
-      ? this.plugin.taskStore?.entries?.get(event.shadowId)?.editableRecord ?? this.plugin.getShadow(event.shadowId)
-      : event;
+    const snapshot = event && (this.plugin.taskStore?.entries?.get(event.shadowId)?.editableRecord
+      ?? this.plugin.getShadow(event.shadowId));
+    const original = editingOccurrence ? event : snapshot;
     if (event && !original) {
       new Notice("This shadow event no longer exists.");
       return;
@@ -1685,7 +1685,7 @@ class EventEditor {
       try {
         if (projectChoice) fields.projectId = projectChoice.value;
         if (contactChoice) fields.contactId = contactChoice.value;
-        await this.plugin.saveShadow(event, scope, fields, repeat, false, calendarChoice?.value);
+        await this.plugin.saveShadow(event, scope, fields, repeat, { calendarId: calendarChoice?.value, snapshot });
         dialog.close();
         // Editing the series from a future occurrence keeps the viewed week in place.
         if (this.owner instanceof EventZoidView && Number.isFinite(fields.startMs) && (!event || editingOccurrence || !event.series)) {
@@ -2791,7 +2791,7 @@ module.exports = class EventZoidPlugin extends Plugin {
     if (event.source === "zoho") throw new Error("Zoho Calendar is read-only.");
     if (event.source === "shadow") {
       if (event.series && scope === "series") return this.rescheduleShadowSeries(event, next);
-      return this.saveShadow(event, event.series ? "occurrence" : "series", next, readRepeat(null, next), true);
+      return this.saveShadow(event, event.series ? "occurrence" : "series", next, readRepeat(null, next));
     }
     if (scope === "series" && event.series) {
       const current = await this.google.masterForReschedule(event);
@@ -3278,7 +3278,13 @@ module.exports = class EventZoidPlugin extends Plugin {
   }
 
   async refreshTaskCalendars() {
-    if (await this.taskStore.refresh()) this.redraw();
+    if (!await this.taskStore.refresh()) return;
+    const damaged = this.taskStore.calendars.filter(item => item.invalidIds?.size).map(item => item.file.path);
+    if (damaged.length && this.invalidCalendars !== damaged.join("\n")) {
+      new Notice("EventZoid skipped damaged tasks. Repair task metadata before editing: " + damaged.join(", "));
+    }
+    this.invalidCalendars = damaged.join("\n");
+    this.redraw();
   }
 
   isTaskHidden(id) {
@@ -3579,16 +3585,37 @@ module.exports = class EventZoidPlugin extends Plugin {
     return this.refreshTaskCalendars();
   }
 
-  async saveShadow(event, scope, fields, repeat, protectExisting = false, calendarId = null) {
+  validateSeriesEdit(series, next) {
+    if (!series.repeat || series.repeat.type === "none") return;
+    const keepsDate = day => {
+      const date = civilDate(day);
+      return next.repeat.type !== "none" && next.start && date && calendar.matchesRepeat(next, date);
+    };
+    if (Object.keys(series.exceptions ?? {}).some(day => !keepsDate(day))) {
+      throw new Error("This change would lose edited or skipped dates. Keep the affected dates in the series.");
+    }
+    const prefix = JSON.stringify(["shadow", series.id]).slice(0, -1) + ",";
+    for (const { eventKey } of this.notes?.values() ?? []) {
+      if (typeof eventKey !== "string" || !eventKey.startsWith(prefix)) continue;
+      const day = /^"(\d{4}-\d{2}-\d{2})"\]$/.exec(eventKey.slice(prefix.length))?.[1];
+      if (!keepsDate(day)) throw new Error("This change would detach linked notes. Keep the affected dates in the series.");
+    }
+  }
+
+  async saveShadow(event, scope, fields, repeat, { calendarId = null, snapshot = null } = {}) {
     if (!event) return this.createTask(fields, { calendarId, repeat });
     return this.updateLocalEvent(event, calendarId, (series) => {
-      if (protectExisting) this.confirmCurrentShadow(series, event);
+      if (snapshot && JSON.stringify(series) !== JSON.stringify(snapshot)) {
+        throw new Error("This task changed. Reopen it before saving.");
+      }
+      if (!snapshot || scope === "occurrence") this.confirmCurrentShadow(series, event);
       if (scope === "occurrence") {
         if (!series.repeat || series.repeat.type === "none") throw new Error("This event is no longer recurring.");
         return { ...series, exceptions: { ...series.exceptions, [event.occurrence]: shadowFields(fields) } };
       }
       const exceptions = repeat.type !== "none" ? series.exceptions ?? {} : {};
       const next = { id: series.id, ...shadowFields(fields), repeat, exceptions };
+      this.validateSeriesEdit(series, next);
       if (fields.projectId !== undefined) {
         if (fields.projectId && !this.projects.find(fields.projectId)) throw new Error("Choose an existing project.");
         next.projectId = fields.projectId;
@@ -3611,11 +3638,11 @@ module.exports = class EventZoidPlugin extends Plugin {
 
   async updateLocalEvent(event, calendarId, update) {
     if (event.taskCalendarId || this.taskStore?.entries.has(event.shadowId)) {
-      await this.taskStore.update(event.shadowId, calendarId, update);
+      await this.taskStore.update(event.shadowId, calendarId, update, event.taskCalendarId);
       return this.refreshTaskCalendars();
     }
     return this.queueSave((state) => {
-      const i = state.shadows.findIndex((series) => series?.id === event.shadowId);
+      const i = state.shadows?.findIndex((series) => series?.id === event.shadowId) ?? -1;
       if (i === -1) throw new Error("This event no longer exists.");
       const next = update(state.shadows[i]);
       if (next) state.shadows[i] = next;

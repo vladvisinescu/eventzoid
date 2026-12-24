@@ -135,7 +135,7 @@ function readCalendar(file, markdown, dates) {
   if (!id) return null;
   const color = /^eventzoid-color:[ \t]*["'](#[a-f0-9]{6})["'][ \t]*$/mi.exec(properties)?.[1] ?? TASK_COLORS[0][1];
   const isPrivate = /^eventzoid-private:[ \t]*true[ \t]*(?:#.*)?$/mi.test(properties);
-  const result = { id, color, isPrivate, name: file.basename, file, lines, newline: markdown.includes("\r\n") ? "\r\n" : "\n", entries: new Map() };
+  const result = { id, color, isPrivate, invalidIds: new Set(), name: file.basename, file, lines, newline: markdown.includes("\r\n") ? "\r\n" : "\n", entries: new Map() };
   const details = new Map();
   const tasks = new Map();
   const parents = [];
@@ -170,8 +170,17 @@ function readCalendar(file, markdown, dates) {
   }
   for (const [taskId, { index, task, indent, parentId, bullets }] of tasks) {
     const detail = details.get(taskId);
-    if (!detail) continue;
+    if (!detail) {
+      result.invalidIds.add(taskId);
+      continue;
+    }
     const { filter, autoProgress, history = [], nextDate, ...value } = detail.value;
+    if (!Array.isArray(history) || history.some(item => !dates.civilDate(item?.day) ||
+      typeof item.checkedAt !== "string" || !Number.isFinite(Date.parse(item.checkedAt)))) {
+      // Keep damaged metadata verbatim. Never silently reset a user's check-ins.
+      result.invalidIds.add(taskId);
+      continue;
+    }
     value.description = bullets.map(b => b.text).join("\n");
     const parsed = splitTask(task[3]);
     // A pasted reminder can end with text that otherwise looks like a scheduled field.
@@ -256,6 +265,11 @@ function taskMetadata(id, details) {
   return "<!-- eventzoid-task " + id + " " + json + " -->";
 }
 
+function completionFields(fields, day, cancel = false) {
+  const other = fields.replace(/\s+(?:\[(?:completion|done|cancelled)::[^\]]*\]|\((?:completion|done|cancelled)::[^)]*\)|[✅❌]\s*\d{4}-\d{2}-\d{2})/gu, "");
+  return day ? other + (cancel ? " [cancelled:: " : " [completion:: ") + day + "]" : other;
+}
+
 function renderTask(record, settings, previous) {
   const title = record.title.trim().replace(/\s*\r?\n\s*/g, " ");
   const globalFilter = typeof settings?.globalFilter === "string" ? settings.globalFilter.trim().replace(/\s*\r?\n\s*/g, " ") : "";
@@ -270,22 +284,42 @@ function renderTask(record, settings, previous) {
   const suffix = splitTask(title).fields;
   if (suffix && (record.literalSuffix || previous?.literalSuffix)) details.literalSuffix = suffix;
   let date = record.start?.slice(0, 10);
+  let prefix = previous?.prefix ?? "- [ ] ";
+  let oldFields = previous?.fields ?? "";
   if (repeating(record) && settings?.automaticDates) {
     const next = settings.dates.nextDue(record, details.history ?? []);
     if (!next && !details.history?.length && !previous) throw new Error("No repeat dates fall within this schedule.");
+    if (next && /\[[xX]\] $/.test(prefix)) {
+      prefix = prefix.replace(/\[[xX]\] $/, "[ ] ");
+      oldFields = completionFields(oldFields);
+    } else if (!next && details.history?.length && !/\[[xX]\] $/.test(prefix)) {
+      prefix = prefix.replace(/\[.\] $/, "[x] ");
+      oldFields = completionFields(oldFields, settings.dates.dateKey(new Date()));
+    }
     details.nextDate = date = next?.date ?? previous?.pending?.date ?? date;
   }
   const scheduled = settings?.taskFormat === "dataview" ? "[scheduled:: " + date + "]" : "⏳ " + date;
-  const oldFields = previous?.fields ?? "";
   const updatedFields = oldFields.replace(scheduledField, (field) => date ? field.replace(/\d{4}-\d{2}-\d{2}/, date) : "");
   const fields = !date || [...oldFields.matchAll(scheduledField)].length ? updatedFields.trimEnd() : oldFields + " " + scheduled;
   const created = !previous && settings?.automaticDates ? " [created:: " + settings.dates.dateKey(new Date()) + "]" : "";
   if (filter) details.filter = filter;
   if (previous?.autoProgress) details.autoProgress = true;
   return [
-    (previous?.prefix ?? "- [ ] ") + title + (filter ? " " + filter : "") + fields + created + " ^eventzoid-" + id,
+    prefix + title + (filter ? " " + filter : "") + fields + created + " ^eventzoid-" + id,
     taskMetadata(id, details),
   ];
+}
+
+// A trailing Markdown fence can swallow appended text. Verify the parsed
+// result inside vault.process, before a move is allowed to remove its source.
+function verifyTasks(current, dates, expected) {
+  const saved = readCalendar(current.file, current.lines.join(current.newline), dates);
+  for (const [id, parentId] of expected) {
+    if (saved?.entries.get(id)?.parentId !== parentId) {
+      throw new Error("Could not save tasks in " + current.file.path + ". Check for an unclosed code block.");
+    }
+  }
+  return saved;
 }
 
 function appendTask(calendar, lines) {
@@ -398,6 +432,7 @@ class TaskCalendarStore {
     return this.vault.process(calendar.file, (markdown) => {
       const current = isTaskCalendarPath(calendar.file.path) && readCalendar(calendar.file, markdown, this.dates);
       if (current?.id !== calendar.id) throw new Error("This task calendar moved or changed. Reopen it and try again.");
+      if (current.invalidIds.size) throw new Error("Repair invalid task metadata in " + current.file.path + " before editing this calendar.");
       change(current);
       const updated = current.lines.join(current.newline);
       if (!syncProgress || updated === markdown) return updated;
@@ -410,7 +445,7 @@ class TaskCalendarStore {
   create(name, color) {
     return this.write(async () => {
       name = name.trim();
-      if (!name || name.startsWith(".") || /[\\/:*?"<>|#^\[\]\x00-\x1f]/.test(name)) {
+      if (!name || name.startsWith(".") || /[\\/:*?"<>|#^[\]]/.test(name) || [...name].some(char => char.charCodeAt(0) < 32)) {
         throw new Error("Enter a calendar name that Obsidian can use as a filename.");
       }
       if (!TASK_COLORS.some(([, value]) => value === color)) throw new Error("Choose a calendar color.");
@@ -450,15 +485,17 @@ class TaskCalendarStore {
         const existing = rows.filter(row => current.entries.has(row.id));
         if (existing.length === rows.length) return;
         if (existing.length) throw new Error("Some tasks already exist. Check Inbox before retrying.");
-        const tasks = [], metadata = [];
+        const tasks = [], metadata = [], parents = [], expected = [];
         for (const { id, title, depth } of rows) {
           const [line, details] = renderTask({ id, title, literalSuffix: splitTask(title).fields || undefined, start: null, end: null, allDay: false,
             location: "", description: "", repeat: this.dates.readRepeat(null), exceptions: {} }, settings);
+          expected.push([id, depth ? parents[depth - 1] : null]);
+          parents[depth] = id;
           tasks.push("  ".repeat(depth) + line);
           metadata.push(details);
         }
         appendTask(current, [...tasks, "", ...metadata]);
-        const saved = readCalendar(current.file, current.lines.join(current.newline), this.dates);
+        const saved = verifyTasks(current, this.dates, expected);
         if (rows.some(({ id }) => !saved.entries.has(id) || saved.entries.get(id).record)) {
           throw new Error("Could not capture these lines as unscheduled tasks. Your text is still here.");
         }
@@ -476,8 +513,8 @@ class TaskCalendarStore {
         const anchor = anchorId && current.entries.get(anchorId);
         if (anchorId && !anchor) throw new Error("The selected task is no longer in this calendar.");
         const insertion = anchor && taskInsertion(current.lines, anchor, placement?.position ?? "inside");
+        const parent = anchor ? (["before", "after"].includes(placement?.position) ? anchor.parentId : anchorId) : null;
         for (const record of pending) {
-          const parent = anchor && (["before", "after"].includes(placement?.position) ? anchor.parentId : anchorId);
           checkPlacement(current, record, parent);
           const [line, details] = renderTask(record, settings);
           const bullets = bulletLines(record.description, insertion?.indent ?? 0);
@@ -489,6 +526,7 @@ class TaskCalendarStore {
             appendTask(current, [line, ...bullets, details]);
           }
         }
+        verifyTasks(current, this.dates, pending.map(({ id }) => [id, parent]));
       });
     });
   }
@@ -520,6 +558,8 @@ class TaskCalendarStore {
         } else {
           appendTask(current, lines);
         }
+        const parent = anchor ? (position === "inside" ? anchorId : anchor.parentId) : null;
+        verifyTasks(current, this.dates, [[id, parent]]);
       });
     });
   }
@@ -580,8 +620,7 @@ class TaskCalendarStore {
           const stamp = new Date();
           const history = series ? this.dates.recordCheckIn(entry.history, { day }, done ? stamp.toISOString() : null) : entry.history;
           const finished = series ? !this.dates.nextDue(entry.record, history) : done;
-          const fields = entry.fields.replace(/\s+(?:\[(?:completion|done|cancelled)::[^\]]*\]|\((?:completion|done|cancelled)::[^)]*\)|[✅❌]\s*\d{4}-\d{2}-\d{2})/gu, "")
-            + (finished ? (cancel ? " [cancelled:: " : " [completion:: ") + this.dates.dateKey(stamp) + "]" : "");
+          const fields = completionFields(entry.fields, finished && this.dates.dateKey(stamp), cancel);
           const prefix = entry.prefix.replace(/\[.\] $/, cancel ? "[-] " : finished ? "[x] " : "[ ] ");
           const [line, details] = renderTask(entry.editableRecord, { ...settings, automaticDates: true },
             { ...entry, prefix, fields, history, autoProgress: false });
@@ -600,11 +639,12 @@ class TaskCalendarStore {
     });
   }
 
-  update(id, calendarId, update) {
+  update(id, calendarId, update, sourceId) {
     return this.write(async () => {
       const settings = { ...await this.readSettings(), dates: this.dates };
       const previous = this.entries.get(id);
       if (!previous) throw new Error("This task no longer exists.");
+      if (sourceId && sourceId !== previous.calendar.id) throw new Error("This task moved. Reopen it before saving.");
       const target = calendarId ? this.calendar(calendarId) : previous.calendar;
       if (target.id === previous.calendar.id) {
         await this.process(target, (current) => {
@@ -632,6 +672,8 @@ class TaskCalendarStore {
         if (movedIds.some((id) => current.entries.has(id))) throw new Error("A task already exists in the destination calendar.");
         // Preserve the exact branch for a possible rollback if the source changed.
         appendTask(current, [...movedLines, ...movedDetails]);
+        verifyTasks(current, this.dates, sourceBranch.entries.map(entry =>
+          [entry.editableRecord.id, entry.editableRecord.id === id ? null : entry.parentId]));
       }, { syncProgress: false });
       try {
         await this.process(previous.calendar, (current) => {

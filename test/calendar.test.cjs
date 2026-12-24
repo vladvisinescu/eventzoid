@@ -188,7 +188,8 @@ test("rescheduling keeps all-day spans, preserves timed duration, and anchors mo
     start: { date: "2026-03-30" }, end: { date: "2026-04-01" },
   }, source);
   assert.equal(moved.noteKey, recurring.noteKey);
-  const overnight = readShadowFields({ title: "Night", start: "2026-12-10T23:00", end: "2026-12-11T01:00" });
+  const night = { title: "Night", start: "2026-12-10T23:00", end: "2026-12-11T01:00" };
+  const overnight = readShadowFields(night);
   const movedTimed = moveEventToDay(overnight, "2026-12-11", "2026-12-12", 22 * 60 + 15);
   assert.equal(movedTimed.start, "2026-12-11T22:15");
   assert.equal(movedTimed.end, "2026-12-12T00:15");
@@ -196,7 +197,10 @@ test("rescheduling keeps all-day spans, preserves timed duration, and anchors mo
   const previousZone = process.env.TZ;
   try {
     process.env.TZ = "Europe/Madrid";
-    assert.equal(moveEventToDay(overnight, "2026-12-10", "2026-03-29", 2 * 60 + 30), null);
+    // Parse the source in Madrid too. At 23:00 UTC it is already the next day there.
+    const localNight = readShadowFields(night);
+    assert.equal(moveEventToDay(localNight, "2026-12-10", "2026-03-29", 2 * 60 + 30), null);
+    assert.equal(moveEventToDay(localNight, "2026-12-10", "2026-03-29", 3 * 60 + 30).start, "2026-03-29T03:30");
   } finally {
     if (previousZone === undefined) delete process.env.TZ;
     else process.env.TZ = previousZone;

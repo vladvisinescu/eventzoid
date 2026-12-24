@@ -415,3 +415,53 @@ test("project and contact IDs round trip through planning, completion, recurrenc
   assert.equal((await current()).projectId, "music");
   assert.equal(store.entries.get(task.id).history.length, 1);
 });
+
+test("an unfinished code block cannot swallow a new task or a moved branch", async () => {
+  const { store, files } = fixture(independent);
+  const from = await store.create("From", TASK_COLORS[0][1]);
+  const to = await store.create("To", TASK_COLORS[0][1]);
+  await store.import(from, [task]);
+  await store.import(from, [{ ...task, id: "child" }], task.id);
+  const dest = files.get("EventZoid Tasks/To.md");
+  dest.contents += "~~~\n";
+  const before = [...files.values()].map(file => file.contents);
+  await assert.rejects(store.import(to, [{ ...task, id: "other" }]), /code block/);
+  await assert.rejects(store.update(task.id, to, record => record), /code block/);
+  assert.deepEqual([...files.values()].map(file => file.contents), before);
+  dest.contents += "~~~\n";
+  await store.update(task.id, to, record => record);
+  await store.refresh();
+  assert.equal(store.entries.get("child").calendar.id, to);
+  assert.equal(store.entries.get("child").parentId, task.id);
+});
+
+test("corrupt recurrence history stays intact without blocking other calendars", async () => {
+  const { store, files } = fixture(independent);
+  const broken = await store.create("Broken", TASK_COLORS[0][1]);
+  const other = await store.create("Other", TASK_COLORS[1][1]);
+  await store.import(broken, [{ ...task, repeat: { type: "daily" } }]);
+  const file = files.get("EventZoid Tasks/Broken.md");
+  const damaged = file.contents = file.contents.replace('"exceptions":{}', '"exceptions":{},"history":null');
+  await store.refresh();
+  assert.ok(store.calendar(broken).invalidIds.has(task.id));
+  await assert.rejects(store.import(broken, [{ ...task, id: "new" }]), /metadata/);
+  await store.import(other, [{ ...task, id: "new" }]);
+  await store.refresh();
+  assert.equal(store.entries.get("new").calendar.id, other);
+  assert.equal(file.contents, damaged);
+});
+
+test("extending a finished series reopens its checkbox and retains its history", async () => {
+  const { store } = fixture(independent);
+  const id = await store.create("Work", TASK_COLORS[0][1]);
+  await store.import(id, [{ ...task, repeat: { type: "daily", until: "2026-12-12" } }]);
+  await store.setChecked(task.id, true);
+  await store.update(task.id, null, record => ({ ...record, repeat: { ...record.repeat, until: "2026-12-14" } }));
+  await store.refresh();
+  const entry = store.entries.get(task.id);
+  assert.equal(entry.pending.day, "2026-12-13");
+  assert.equal(entry.status, " ");
+  assert.equal(entry.treeDone, false);
+  assert.equal(entry.history.length, 1);
+  assert.doesNotMatch(entry.fields, /completion::/);
+});
