@@ -55,8 +55,23 @@ class TaskOptions {
     return this.chosenDate === undefined ? this.composer.day ?? null : this.chosenDate;
   }
 
+  resolveCalendar(project) {
+    const calendars = this.plugin.taskStore.calendars;
+    const find = id => id && calendars.find(item => item.id === id);
+    // Positioned drafts stay in the anchor's file. Neither a project nor a
+    // one-off override should replace the list's usual calendar.
+    const inherited = this.composer.anchor?.event.taskCalendarId;
+    if (inherited) return inherited;
+    const preferred = find(this.chosenCalendarId) || find(project?.calendarId) || find(this.composer.calendarId);
+    if (preferred) return preferred.id;
+    const visible = calendars.filter(item => this.plugin.isTaskCalendarVisible(item));
+    const fallback = visible.find(item => !item.isPrivate) ?? visible[0] ?? calendars.find(item => !item.isPrivate) ?? calendars[0];
+    this.composer.calendarId = fallback?.id;
+    return fallback?.id;
+  }
+
   refresh() {
-    const { anchor, saving, calendarId } = this.composer;
+    const { anchor, saving } = this.composer;
     const scope = this.composer.list.projectId;
     this.tools.project.hidden = !this.plugin.projects;
     const project = this.plugin.projects?.active.find(p => p.id === (scope ?? this.projectId));
@@ -83,13 +98,8 @@ class TaskOptions {
     this.tools.repeat.hidden = Boolean(this.composer.parentId);
     this.tools.repeat.disabled = Boolean(saving);
     this.tools.repeat.lastElementChild.setText(this.repeat?.type === "daily" ? "Daily" : this.repeat ? "Weekly" : "Repeat");
-    const calendars = this.plugin.taskStore.calendars;
-    const visible = calendars.filter((item) => this.plugin.isTaskCalendarVisible(item));
-    const option = calendars.find(({ id }) => id === calendarId) ?? visible.find((item) => !item.isPrivate)
-      ?? visible[0] ?? calendars.find((item) => !item.isPrivate) ?? calendars[0];
-    this.composer.calendarId = option?.id;
-    this.calendarId = anchor?.event.taskCalendarId ?? option?.id;
-    const current = calendars.find(({ id }) => id === this.calendarId);
+    this.calendarId = this.resolveCalendar(project);
+    const current = this.plugin.taskStore.calendars.find(({ id }) => id === this.calendarId);
     calendarLabel(this.tools.calendar, current);
     this.tools.calendar.title = (anchor ? "Inherited calendar" : "Task calendar") + (current ? " · " + current.name : "");
     this.tools.calendar.disabled = Boolean(saving || anchor || !current);
@@ -119,7 +129,9 @@ class TaskOptions {
       const choices = this.panel.createDiv("eventzoid-calendar-options");
       for (const option of this.plugin.taskStore.calendars) {
         const item = button(choices, "", () => {
-          this.composer.calendarId = option.id;
+          this.chosenCalendarId = option.id;
+          const project = this.plugin.projects?.find(this.composer.list.projectId ?? this.projectId);
+          if (!project?.calendarId) this.composer.calendarId = option.id;
           this.open(null);
           this.refresh();
         });

@@ -291,6 +291,7 @@ class TaskComposer {
       input.value = this.description.value = "";
       this.description.hidden = true;
       this.options.tags = [];
+      this.options.chosenCalendarId = undefined;
       this.options.projectId = undefined;
       this.options.contactId = undefined;
       this.options.chosenDate = undefined;

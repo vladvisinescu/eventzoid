@@ -1631,6 +1631,15 @@ class EventEditor {
         projectChoice.createEl("option", { text: title, attr: { value: id } });
       }
       projectChoice.value = this.plugin.projects.find(original?.projectId)?.id ?? "";
+      if (!event) {
+        const initialCalendar = calendarChoice.value;
+        const applyDefault = () => {
+          const preferred = this.plugin.projects.find(projectChoice.value)?.calendarId;
+          calendarChoice.value = [...calendarChoice.options].find(option => option.value === preferred)?.value ?? initialCalendar;
+        };
+        projectChoice.addEventListener("change", applyDefault);
+        calendarChoice.addEventListener("change", () => projectChoice.removeEventListener("change", applyDefault));
+      }
     }
     let contactChoice;
     if (calendarChoice && this.plugin.savedContacts?.length

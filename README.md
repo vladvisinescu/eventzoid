@@ -185,6 +185,7 @@ Checking a habit slot records the date and time you clicked. Unchecking clears t
 Open **EventZoid: Open Projects** from the command palette or use the folder icon on the ribbon. The panel docks on the right, so it can stay visible beside Day or Week.
 
 - **New project** needs just a title. The description and **Tracker link** are optional. Paste a web link to an epic, board or learning plan. The link opens in your browser. EventZoid never syncs with the tracker.
+- Set **Default task calendar** to preselect a calendar for new tasks in this project, including when you choose the project in quick add or the task editor. You can override it for one task. Existing tasks stay put and subtasks inherit their parent’s calendar. Choose **No preference** to clear the default.
 - Search projects by title or description. Pinned projects come first. Select a title to see the full description and assigned tasks.
 - In an active project, click **New task** or type below the task list. Press **Enter** to save. The composer stays assigned to the open project for the next task. Tasks are unscheduled unless you pick a date.
 - Once a task and all its subtasks are complete, the whole tree moves below the composer. Click **Completed** to collapse or expand the list. Reopening a task brings its tree back above the composer.

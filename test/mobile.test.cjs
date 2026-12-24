@@ -197,6 +197,26 @@ test("mobile Projects can pin and update existing projects but cannot create or 
   plugin.onunload();
 });
 
+test("project calendar preferences survive pinning and sync, and can be cleared", async () => {
+  const { plugin, data } = await mobile();
+  const project = () => plugin.projects.find("p");
+  assert.equal(project().calendarId, "");
+  const calendarId = await plugin.taskStore.create("Work", "#459F9A");
+  await plugin.refreshTaskCalendars();
+  await plugin.projects.save(project(), { ...project(), calendarId });
+  assert.equal(data.projects[0].calendarId, calendarId);
+  await plugin.projects.save(project(), { ...project(), pinned: true });
+  assert.equal(project().calendarId, calendarId);
+  const previous = project();
+  data.projects[0].calendarId = "pending-sync";
+  await assert.rejects(plugin.projects.save(previous, previous), /another device/);
+  await plugin.onExternalSettingsChange();
+  assert.equal(project().calendarId, "pending-sync");
+  await plugin.projects.save(project(), { ...project(), calendarId: "" });
+  assert.equal(data.projects[0].calendarId, "");
+  plugin.onunload();
+});
+
 test("mobile rejects ambiguous duplicate project IDs without changing the saved records", async () => {
   const { plugin, data } = await mobile();
   const project = plugin.projects.find("p");

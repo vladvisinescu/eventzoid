@@ -64,6 +64,7 @@ function readProjects(value) {
       ...(typeof item.leftOff === "string" && item.leftOff ? { leftOff: item.leftOff } : {}),
       ...(typeof item.nextMove === "string" && item.nextMove ? { nextMove: item.nextMove } : {}),
       id: item.id, title: item.title.trim(), tracker, color: projectColor(item.color),
+      calendarId: typeof item.calendarId === "string" ? item.calendarId : "",
       description: typeof item.description === "string" ? item.description : "",
       pinned: state === "Active" && item.pinned === true && pins++ < PIN_LIMIT,
     });
@@ -203,6 +204,7 @@ class Projects extends Directory {
       const record = {
         ...previous, id: previous?.id ?? randomUUID(), title, pinned, state: stateName, resurface,
         color: projectColor(fields.color ?? previous?.color),
+        calendarId: fields.calendarId ?? previous?.calendarId ?? "",
         description: fields.description.trim(), tracker: trackerUrl(fields.tracker.trim()),
       };
       state.projects = previous ? state.projects.map(p => p === previous ? record : p) : [record, ...state.projects];
@@ -534,6 +536,17 @@ class ProjectsView extends DirectoryView {
     colorPicker(form, project?.color ?? "");
     const description = field("Description", "description", { rows: "4" });
     const tracker = field("Tracker link", "tracker", { type: "url", placeholder: "https://…" });
+    const calendarChoice = form.createEl("label", { text: "Default task calendar" }).createEl("select", { cls: "dropdown" });
+    calendarChoice.createEl("option", { text: "No preference", attr: { value: "" } });
+    const calendars = this.plugin.taskStore.calendars;
+    for (const { id, name } of calendars) {
+      calendarChoice.createEl("option", { text: name, attr: { value: id } });
+    }
+    // Keep the assignment when a synced calendar hasn't arrived on this device yet.
+    if (project?.calendarId && !calendars.some(item => item.id === project.calendarId)) {
+      calendarChoice.createEl("option", { text: "Unavailable calendar", attr: { value: project.calendarId } });
+    }
+    calendarChoice.value = project?.calendarId ?? "";
     const state = form.createEl("label", { text: "Status" }).createEl("select", { cls: "dropdown" });
     for (const text of states) state.createEl("option", { text, attr: { value: text } });
     state.value = project ? stateOf(project) : "Active";
@@ -553,6 +566,7 @@ class ProjectsView extends DirectoryView {
       focus: title, restore: showState,
       values: () => ({
         state: state.value, resurface: resurface.value, color: form.elements.projectColor.value,
+        calendarId: calendarChoice.value,
         title: title.value, description: description.value, tracker: tracker.value, pinned: pinned.checked,
       }),
     };

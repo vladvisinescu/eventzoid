@@ -11,6 +11,27 @@ new Function("require", "module", "taskOptions", source)(
 );
 const { TaskComposer } = composerModule.exports;
 
+test("calendar defaults follow the project without replacing a manual choice or a parent's calendar", () => {
+  const optionsModule = { exports: {} };
+  new Function("require", "module", "calendar", fs.readFileSync(path.join(__dirname, "../src/task-options.js"), "utf8"))(
+    name => name === "obsidian" ? {} : require(name), optionsModule, require("../src/calendar"),
+  );
+  const options = Object.create(optionsModule.exports.TaskOptions.prototype);
+  const calendars = [{ id: "inbox" }, { id: "work" }, { id: "personal" }];
+  options.plugin = { taskStore: { calendars }, isTaskCalendarVisible: () => true };
+  options.composer = {};
+  const project = { calendarId: "work" };
+  assert.equal(options.resolveCalendar(), "inbox");
+  assert.equal(options.resolveCalendar(project), "work");
+  assert.equal(options.resolveCalendar({ calendarId: "personal" }), "personal");
+  assert.equal(options.resolveCalendar({ calendarId: "missing" }), "inbox");
+  assert.equal(options.resolveCalendar(), "inbox");
+  options.chosenCalendarId = "personal";
+  assert.equal(options.resolveCalendar(project), "personal");
+  options.composer.anchor = { event: { taskCalendarId: "inbox" } };
+  assert.equal(options.resolveCalendar(project), "inbox");
+});
+
 function draft() {
   const above = { event: { shadowId: "parent", noteKey: "parent" } };
   const composer = Object.create(TaskComposer.prototype);

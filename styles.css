@@ -4537,7 +4537,7 @@ a.eventzoid-project-link span:first-child {
 .eventzoid-project-empty svg { width: 26px; height: 26px; margin-bottom: 8px; color: color-mix(in srgb, var(--text-normal) 70%, var(--background-primary)); }
 .eventzoid-project-form { display: grid; gap: 14px; padding: 14px var(--eventzoid-inbox-inset); grid-template-columns: minmax(0, 1fr); }
 .eventzoid-project-form label { display: grid; gap: 5px; font-size: var(--font-ui-small); }
-.eventzoid-project-form :is(input:not([type="checkbox"], [type="radio"]), textarea) { width: 100%; min-width: 0; }
+.eventzoid-project-form :is(input:not([type="checkbox"], [type="radio"]), textarea, select) { width: 100%; min-width: 0; }
 .eventzoid-project-colors {
   display: flex;
   flex-wrap: wrap;
