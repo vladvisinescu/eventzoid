@@ -1,10 +1,11 @@
 {
   "name": "eventzoid",
-  "version": "0.10.11",
+  "version": "0.11.0",
   "private": true,
   "scripts": {
     "build": "node scripts/build.cjs",
-    "test": "node --test"
+    "test": "node --test",
+    "check:release": "node scripts/check-release.cjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2"
@@ -16,5 +17,6 @@
     "@noble/hashes": "1.8.0",
     "uuid": "11.1.1"
   },
-  "license": "MPL-2.0"
+  "license": "MPL-2.0",
+  "packageManager": "pnpm@11.25.0"
 }
