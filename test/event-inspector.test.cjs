@@ -111,11 +111,11 @@ function fixture(openBrowser = async () => {}) {
   new Function("require", "module", "projects", fs.readFileSync(path.join(__dirname, "../src/contacts.js"), "utf8"))(
     dependencies, contacts, projects.exports);
   const load = new Function("require", "module", "calendar", "taskList", "day", "google", "scratch", "weather", "habits", "assist", "hours",
-    "codexSessionsPrototype", "taskCalendars", "pickers", "workspaces", "inbox", "noteTasks", "projects", "contacts", "brainDump", "home", "integrations", code + "\nreturn EventZoidView;");
+    "taskCalendars", "pickers", "workspaces", "inbox", "noteTasks", "projects", "contacts", "brainDump", "home", "integrations", code + "\nreturn EventZoidView;");
   const WeekView = load(dependencies, pluginModule, calendar, taskList.exports,
     { DayView, TYPE_PROPERTY: "eventzoid-type" }, { GoogleCalendar: class {}, openBrowser }, {},
     { Weather: class {}, readWeatherLocation: () => null }, { RoutineStore: class {} }, { LlamaClient: class {} }, {},
-    { registerCodexSessions() {} }, require("../src/task-calendars"), {}, { readWorkspaces: () => [], registerWorkspaces() {} }, inbox.exports, require("../src/note-tasks"), projects.exports, contacts.exports, { register() {} }, { register() {} }, { register() {} });
+    require("../src/task-calendars"), {}, { readWorkspaces: () => [], registerWorkspaces() {} }, inbox.exports, require("../src/note-tasks"), projects.exports, contacts.exports, { register() {} }, { register() {} }, { register() {} });
   const Plugin = pluginModule.exports;
   const plugin = new Plugin();
   const actions = [];

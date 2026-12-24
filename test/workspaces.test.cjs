@@ -81,3 +81,19 @@ test("a failed workspace load restores the previous layout and clears the switch
   assert.equal(attempts, 2);
   assert.equal(manager.switching, false);
 });
+
+test("restoring an older workspace replaces only the retired tab on a copy", async () => {
+  const { manager, workspace, loads } = fixture();
+  const tabs = { type: "tabs", children: [
+    { type: "leaf", id: "one", state: { type: "eventzoid-codex-sessions" } },
+    { type: "leaf", id: "two", state: { type: "eventzoid-projects" } },
+  ] };
+  workspace.getLayout().right.children = [tabs];
+  await manager.save(null, identity, false);
+  const [record] = manager.records;
+  await manager.load(record.id);
+  const restored = loads[0].right.children[0].children;
+  assert.equal(restored[0].state.type, "empty");
+  assert.deepEqual(restored[1], tabs.children[1]);
+  assert.deepEqual(record.layout.right.children[0], tabs);
+});

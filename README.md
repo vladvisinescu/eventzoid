@@ -185,9 +185,3 @@ Use the **Switch EventZoid workspace** ribbon button to load a saved workspace o
 Run [Llama.app](https://github.com/ggml-org/Llama-macOS) and open **Assist** in Week. Choose an installed model and click **Sum week** or **Sum range** in five-day view. EventZoid sends the text of Markdown notes created during the visible dates to the local Llama server and shows the reply in a modal. It reads Llama.app’s local port on macOS and remembers your model in this vault. Closing the summary cancels the request.
 
 Use the refresh icon next to the picker to fetch the latest model list. **Model settings** saves temperature, reply length, and reasoning separately for each model in this vault. For Qwen2.5-Coder 3B Instruct Q4_K_M it also offers a copyable 8K, single-slot launch preset for Llama.app.
-
-## Codex Sessions prototype
-
-On macOS, run **EventZoid: Open Codex sessions** to open the right sidebar. The panel reads local activity from Nocilla’s existing Codex status hooks. It shows running sessions and turns that finished in the last 30 minutes while their hook host is still running.
-
-When available, the local Codex app-server adds the title, model, and a short excerpt from the last saved reply in the three newest turns. Excerpts stay in memory while the panel is open. **Open in Codex** jumps to the session. Context fill and regular ChatGPT conversations are outside this first experiment.

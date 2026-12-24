@@ -27,6 +27,15 @@ function captureLayout(workspace) {
   return structuredClone(Object.fromEntries(LAYOUT_FIELDS.filter((key) => Object.hasOwn(layout, key)).map((key) => [key, layout[key]])));
 }
 
+// Retired views may still be in a saved layout. Only adjust the disposable
+// restore copy, preserving leaf IDs, sibling tabs and split geometry.
+function restoreTabs(node) {
+  if (node?.type === "leaf" && node.state?.type === "eventzoid-codex-sessions") {
+    node.state = { type: "empty", state: {} };
+  }
+  for (const child of node?.children ?? []) restoreTabs(child);
+}
+
 class WorkspaceManager {
   constructor(plugin) {
     this.plugin = plugin;
@@ -41,6 +50,7 @@ class WorkspaceManager {
     const layout = !id || capture ? captureLayout(this.workspace) : null;
     const savedId = id ?? randomUUID();
     return this.plugin.queueSave((state) => {
+      state.savedWorkspaces ??= [];
       const previous = state.savedWorkspaces.find((item) => item.id === savedId);
       if (id && !previous) throw new Error("This workspace was deleted.");
       const record = { id: savedId, name, icon, color, layout: layout ?? previous.layout };
@@ -51,7 +61,7 @@ class WorkspaceManager {
 
   delete(id) {
     return this.plugin.queueSave((state) => {
-      state.savedWorkspaces = state.savedWorkspaces.filter((item) => item.id !== id);
+      state.savedWorkspaces = (state.savedWorkspaces ?? []).filter((item) => item.id !== id);
     });
   }
 
@@ -62,6 +72,7 @@ class WorkspaceManager {
     if (this.workspace.layoutReady === false) throw new Error("Wait for Obsidian’s layout to finish loading.");
     const current = structuredClone(this.workspace.getLayout());
     const next = structuredClone(saved.layout);
+    for (const key of ["main", "left", "right", "floating"]) restoreTabs(next[key]);
     for (const key of ["left-ribbon", "lastOpenFiles"]) {
       if (Object.hasOwn(current, key)) next[key] = current[key];
     }

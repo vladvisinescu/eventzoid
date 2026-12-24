@@ -37,9 +37,9 @@ test("loading across a clock gap and saving a setting preserves shadow records a
     }
     const dependencies = (name) => name === "obsidian" ? { ItemView: class {}, Plugin, addIcon() {} } : require(name);
     new Function("require", "module", "calendar", "google", "scratch", "weather", "day", "habits", "assist", "hours",
-      "codexSessionsPrototype", "taskCalendars", "pickers", "workspaces", "inbox", "noteTasks", "projects", "contacts", "brainDump", "home", "integrations", code)(
+      "taskCalendars", "pickers", "workspaces", "inbox", "noteTasks", "projects", "contacts", "brainDump", "home", "integrations", code)(
       dependencies, result, calendar, { GoogleCalendar: class {} }, {}, { Weather: class {}, readWeatherLocation: () => null },
-      {}, { RoutineStore: class {} }, { LlamaClient: class {} }, {}, { registerCodexSessions() {} },
+      {}, { RoutineStore: class {} }, { LlamaClient: class {} }, {},
       require("../src/task-calendars"), {}, { readWorkspaces: () => [], registerWorkspaces() {} }, {}, require("../src/note-tasks"),
       { Projects: class { refresh() {} } }, { Contacts: class { refresh() {} } }, { register() {} }, { register() {} }, { register() {} },
     );

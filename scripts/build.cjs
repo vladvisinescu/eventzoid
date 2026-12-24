@@ -50,7 +50,7 @@ const bundle = [
   desktop("todoist"), desktop("opentodo"), desktop("zoho"), desktop("integrations"),
   bundleModule("overview"), desktop("brain-dump", "brainDump"), desktop("home"),
   desktop("assist"), desktop("event-links-prototype", "eventLinksPrototype"),
-  desktop("codex-sessions-prototype", "codexSessionsPrototype"), `(() => {\n${read("main.js")}\n})();`, notices([mapBundle, mobileIdentifiers]),
+  `(() => {\n${read("main.js")}\n})();`, notices([mapBundle, mobileIdentifiers]),
 ].join("\n\n");
 module.exports = bundle;
 if (require.main === module) {
