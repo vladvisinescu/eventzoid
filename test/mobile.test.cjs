@@ -254,6 +254,58 @@ test("mobile contact writes preserve synced siblings, desktop settings and task 
   plugin.onunload();
 });
 
+test("Instagram handles and profile links round trip independently of contact websites", async () => {
+  const { plugin, data } = await mobile();
+  const studio = () => plugin.contacts.find("c");
+  const save = instagram => plugin.contacts.save(studio(), { ...studio(), instagram });
+  assert.equal(studio().instagram, "");
+  await save(" @studio_42 ");
+  assert.equal(studio().instagram, "studio_42");
+  await save("https://www.instagram.com/Studio.42/?igsh=discard#fragment");
+  assert.equal(data.contacts[0].instagram, "Studio.42");
+  for (const invalid of ["https://instagram.com.example.org/test", "https://instagram.com/p/post/", "@..", "bad name"]) {
+    await assert.rejects(save(invalid), /Instagram/);
+  }
+  data.contacts[0].website = "invalid";
+  data.contacts[1].website = "https://example.org/";
+  data.contacts[1].instagram = "javascript:alert(1)";
+  await plugin.onExternalSettingsChange();
+  assert.equal(studio().instagram, "Studio.42");
+  assert.equal(studio().website, "");
+  assert.equal(plugin.contacts.find("a").instagram, "");
+  assert.equal(plugin.contacts.find("a").website, "https://example.org/");
+  await save("");
+  assert.equal(data.contacts[0].instagram, "");
+  await plugin.contacts.save(null, { title: "Mira", instagram: "mira_42" });
+  assert.equal(data.contacts.at(-1).instagram, "mira_42");
+  plugin.onunload();
+});
+
+test("people and businesses keep additional links in order, independently of their website", async () => {
+  const { plugin, data } = await mobile();
+  for (const id of ["a", "c"]) {
+    const contact = () => plugin.contacts.find(id);
+    const save = links => plugin.contacts.save(contact(), { ...contact(), website: "https://example.org/", links });
+    const first = "https://example.org/team";
+    const second = "https://example.org/press?lang=en";
+    await save([" " + first + " ", "", second]);
+    assert.deepEqual([...contact().links], [first, second]);
+    await assert.rejects(save([first, "javascript:alert(1)"]), /https/);
+    await assert.rejects(save(["https://name:password@example.org"]), /credentials/);
+    const record = data.contacts.find(item => item.id === id);
+    assert.deepEqual(record.links, [first, second]);
+    record.links.unshift("broken");
+    await plugin.onExternalSettingsChange();
+    assert.deepEqual([...contact().links], [first, second]);
+    await save([second]);
+    assert.deepEqual([...contact().links], [second]);
+    await save([]);
+    assert.equal(contact().links.length, 0);
+    assert.equal(contact().website, "https://example.org/");
+  }
+  plugin.onunload();
+});
+
 test("mobile contact creation handles an empty work directory", async () => {
   const { plugin, data } = await mobile();
   delete data.contacts;

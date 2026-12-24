@@ -44,7 +44,7 @@ function stateOf(project, today = dateKey(new Date())) {
   return project.state === "Parked" && project.resurface && project.resurface <= today ? "Active" : project.state;
 }
 
-function trackerUrl(text, label = "tracker link") {
+function webUrl(text, label) {
   if (!text) return "";
   let url;
   try { url = new URL(text); } catch { /* Report the same validation message below. */ }
@@ -54,21 +54,25 @@ function trackerUrl(text, label = "tracker link") {
   return url.href;
 }
 
+function savedUrl(value) {
+  try { return webUrl(value, "link"); }
+  catch { return ""; }
+}
+
 function readProjects(value) {
   const records = new Map();
   let pins = 0;
   for (const item of Array.isArray(value) ? value : []) {
     if (typeof item?.id !== "string" || !item.id || records.has(item.id)
       || typeof item.title !== "string" || !item.title.trim()) continue;
-    let tracker = "";
-    try { tracker = trackerUrl(item.tracker); } catch { /* Keep the project without an invalid link. */ }
     const state = states.includes(item.state) ? item.state : "Active";
     records.set(item.id, {
       state, resurface: state === "Parked" && civilDate(item.resurface) ? item.resurface : "",
       // Preserve existing handoff notes when a vault is saved by this version.
       ...(typeof item.leftOff === "string" && item.leftOff ? { leftOff: item.leftOff } : {}),
       ...(typeof item.nextMove === "string" && item.nextMove ? { nextMove: item.nextMove } : {}),
-      id: item.id, title: item.title.trim(), tracker, color: projectColor(item.color),
+      id: item.id, title: item.title.trim(), color: projectColor(item.color),
+      tracker: savedUrl(item.tracker), gitLink: savedUrl(item.gitLink),
       calendarId: typeof item.calendarId === "string" ? item.calendarId : "",
       description: typeof item.description === "string" ? item.description : "",
       pinned: state === "Active" && item.pinned === true && pins++ < PIN_LIMIT,
@@ -90,21 +94,55 @@ function projectButton(parent, project, open) {
   button.createSpan({ cls: "eventzoid-project-pie", attr: { "aria-hidden": "true", "data-project": project.id } });
 }
 
-function trackerLink(parent, project, link = project.tracker, label = "tracker") {
+const projectSites = [
+  ["linear.app", "linear"], ["atlassian.net", "jira"], ["jira.com", "jira"],
+  ["todoist.com", "todoist"], ["github.com", "github"], ["gitlab.com", "gitlab"],
+];
+
+function projectSite(link) {
+  if (!link) return "";
+  const host = new URL(link).hostname;
+  return projectSites.find(([domain]) => host === domain || host.endsWith("." + domain))?.[1] ?? "";
+}
+
+function projectLinkField(field, label, key) {
+  const input = field(label, key, { type: "url", placeholder: "https://…" });
+  const update = () => {
+    const site = projectSite(savedUrl(input.value));
+    if (site) input.parentElement.dataset.projectSite = site;
+    else delete input.parentElement.dataset.projectSite;
+  };
+  input.addEventListener("input", update);
+  update();
+  return input;
+}
+
+function webLink(parent, record, link, label, text, site) {
   if (!link) return;
   const url = new URL(link);
   const a = parent.createEl("a", { cls: "eventzoid-project-link", attr: {
-    href: url.href, title: url.href, "aria-label": "Open " + label + " for " + project.title + " at " + url.host,
+    href: url.href, title: url.href, "aria-label": "Open " + label + " for " + record.title + " at " + url.host,
     target: "_blank", rel: "noopener noreferrer",
   } });
-  a.createSpan({ text: url.host.replace(/^www\./, "") });
-  setIcon(a.createSpan({ attr: { "aria-hidden": "true" } }), "arrow-up-right");
+  a.createSpan({ text: text ?? url.host.replace(/^www\./, "") });
+  const icon = a.createSpan({ attr: { "aria-hidden": "true" } });
+  if (site) icon.dataset.projectSite = site;
+  else setIcon(icon, "arrow-up-right");
   if (!shell) return; // Mobile follows the validated HTTPS/HTTP anchor directly.
   a.addEventListener("click", event => {
     event.preventDefault();
     event.stopPropagation();
-    shell.openExternal(url.href).catch(() => new Notice("Could not open the " + label + " link."));
+    shell.openExternal(url.href).catch(() => new Notice("Could not open the link to " + url.host + "."));
   });
+}
+
+function projectLinks(parent, project, detail = false) {
+  const tasks = projectSite(project.tracker);
+  const git = projectSite(project.gitLink);
+  webLink(parent, project, project.tracker, "tasks", detail ? "Tasks" : undefined, tasks);
+  if (detail || !project.tracker || (git && git !== tasks)) {
+    webLink(parent, project, project.gitLink, "Git repository", detail ? "Git" : undefined, git);
+  }
 }
 
 class Directory {
@@ -210,7 +248,8 @@ class Projects extends Directory {
         ...previous, id: previous?.id ?? randomUUID(), title, pinned, state: stateName, resurface,
         color: projectColor(fields.color ?? previous?.color),
         calendarId: fields.calendarId ?? previous?.calendarId ?? "",
-        description: fields.description.trim(), tracker: trackerUrl(fields.tracker.trim()),
+        description: fields.description.trim(), tracker: webUrl(fields.tracker.trim(), "tasks link"),
+        gitLink: webUrl((fields.gitLink ?? previous?.gitLink ?? "").trim(), "Git link"),
       };
       state.projects = previous ? state.projects.map(p => p === previous ? record : p) : [record, ...state.projects];
     });
@@ -258,7 +297,7 @@ class Projects extends Directory {
       event.stopPropagation();
       return this.open(project.id);
     }, ICON, "eventzoid-project-title");
-    trackerLink(row, project);
+    projectLinks(row, project);
   }
 
   renderTaskLabel(card, event) {
@@ -296,7 +335,7 @@ class Projects extends Directory {
       const pill = pills.createDiv("eventzoid-project-pill");
       applyProjectColor(pill, project);
       projectButton(pill, project, () => this.open(project.id));
-      trackerLink(pill, project);
+      projectLinks(pill, project);
     }
     this.refreshProgress(pills);
   }
@@ -514,7 +553,7 @@ class ProjectsView extends DirectoryView {
     const line = card.createDiv("eventzoid-project-line");
     if (detail) line.createEl("h3", { text: project.title });
     else projectButton(line, project, () => this.show(project.id));
-    if (!detail) trackerLink(line, project);
+    if (!detail) projectLinks(line, project);
     if (state === "Active") {
       const pin = action(line, (project.pinned ? "Unpin from Day" : "Pin to Day") + " · " + project.title, async () => {
         pin.disabled = true;
@@ -528,11 +567,11 @@ class ProjectsView extends DirectoryView {
       cls: detail ? "is-full" : "is-preview", text: project.description,
     });
     const returning = state === "Parked" && project.resurface;
-    if (returning || (detail && (project.tracker || state !== "Active"))) {
+    if (returning || (detail && (project.tracker || project.gitLink || state !== "Active"))) {
       const meta = card.createDiv("eventzoid-project-meta");
       if (returning) meta.createSpan({ text: "Returns " + project.resurface });
       else if (state !== "Active") meta.createSpan({ text: state });
-      if (detail) trackerLink(meta, project);
+      if (detail) projectLinks(meta, project, true);
     }
   }
 
@@ -540,7 +579,8 @@ class ProjectsView extends DirectoryView {
     const title = field("Title", "title", { type: "text", required: "", autocomplete: "off" });
     colorPicker(form, project?.color ?? "");
     const description = field("Description", "description", { rows: "4" });
-    const tracker = field("Tracker link", "tracker", { type: "url", placeholder: "https://…" });
+    const tracker = projectLinkField(field, "Tasks links", "tracker");
+    const gitLink = projectLinkField(field, "Git link", "gitLink");
     const calendarChoice = form.createEl("label", { text: "Default task calendar" }).createEl("select", { cls: "dropdown" });
     calendarChoice.createEl("option", { text: "No preference", attr: { value: "" } });
     const calendars = this.plugin.taskStore.calendars;
@@ -572,7 +612,7 @@ class ProjectsView extends DirectoryView {
       values: () => ({
         state: state.value, resurface: resurface.value, color: form.elements.projectColor.value,
         calendarId: calendarChoice.value,
-        title: title.value, description: description.value, tracker: tracker.value, pinned: pinned.checked,
+        title: title.value, description: description.value, tracker: tracker.value, gitLink: gitLink.value, pinned: pinned.checked,
       }),
     };
   }
@@ -580,5 +620,5 @@ class ProjectsView extends DirectoryView {
 
 module.exports = {
   Projects, ProjectsView, VIEW_TYPE, readProjects, stateOf,
-  Directory, DirectoryView, action, colorPicker, projectColor, applyProjectColor, trackerUrl, trackerLink,
+  Directory, DirectoryView, action, colorPicker, projectColor, applyProjectColor, webUrl, webLink,
 };

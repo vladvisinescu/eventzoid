@@ -4294,6 +4294,30 @@ button.eventzoid-map-node.has-left:is(:hover, [aria-expanded="false"]) .eventzoi
 .eventzoid-contact-info svg { display: block; width: 15px; height: 15px; }
 .eventzoid-contact-info { gap: 7px; margin-block: 4px; font-size: var(--font-ui-small); user-select: text; }
 .eventzoid-contact-info, .eventzoid-contact h3 { overflow-wrap: anywhere; }
+.eventzoid-contact-links {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  margin-top: -7px;
+  font-size: var(--font-ui-small);
+}
+.eventzoid-contact-link-row { display: flex; align-items: center; gap: 5px; }
+.eventzoid-contact-link-row .clickable-icon { flex: none; }
+button.eventzoid-contact-add-link {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 4px;
+  padding: 2px 4px;
+  height: auto;
+  min-height: 24px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+button.eventzoid-contact-add-link svg { display: block; width: 13px; height: 13px; }
+button.eventzoid-contact-add-link:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
 .eventzoid-project-list .eventzoid-contact p.is-preview { padding-inline-start: 22px; }
 
 .eventzoid-project-row { padding: 7px var(--eventzoid-inbox-inset); }
@@ -4369,6 +4393,43 @@ button.eventzoid-map-node.has-left:is(:hover, [aria-expanded="false"]) .eventzoi
 .eventzoid-project-row p.is-preview { margin: 0; line-height: 20px; }
 .eventzoid-project-row p.is-full { white-space: pre-wrap; user-select: text; }
 .eventzoid-project-line .eventzoid-project-link { max-width: 32%; }
+/* Simple Icons 14.15.0 · CC0-1.0 · https://github.com/simple-icons/simple-icons/tree/14.15.0/icons */
+[data-project-site="linear"] {
+  --eventzoid-site-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z'/%3E%3C/svg%3E");
+}
+[data-project-site="jira"] {
+  --eventzoid-site-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M11.571 11.513H0a5.218 5.218 0 0 0 5.232 5.215h2.13v2.057A5.215 5.215 0 0 0 12.575 24V12.518a1.005 1.005 0 0 0-1.005-1.005zm5.723-5.756H5.736a5.215 5.215 0 0 0 5.215 5.214h2.129v2.058a5.218 5.218 0 0 0 5.215 5.214V6.758a1.001 1.001 0 0 0-1.001-1.001zM23.013 0H11.455a5.215 5.215 0 0 0 5.215 5.215h2.129v2.057A5.215 5.215 0 0 0 24 12.483V1.005A1.001 1.001 0 0 0 23.013 0Z'/%3E%3C/svg%3E");
+}
+[data-project-site="todoist"] {
+  --eventzoid-site-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M21 0H3C1.35 0 0 1.35 0 3v3.858s3.854 2.24 4.098 2.38c.31.18.694.177 1.004 0 .26-.147 8.02-4.608 8.136-4.675.279-.161.58-.107.748-.01.164.097.606.348.84.48.232.134.221.502.013.622l-9.712 5.59c-.346.2-.69.204-1.048.002C3.478 10.907.998 9.463 0 8.882v2.02l4.098 2.38c.31.18.694.177 1.004 0 .26-.147 8.02-4.609 8.136-4.676.279-.16.58-.106.748-.008.164.096.606.347.84.48.232.133.221.5.013.62-.208.121-9.288 5.346-9.712 5.59-.346.2-.69.205-1.048.002C3.478 14.951.998 13.506 0 12.926v2.02l4.098 2.38c.31.18.694.177 1.004 0 .26-.147 8.02-4.609 8.136-4.676.279-.16.58-.106.748-.009.164.097.606.348.84.48.232.133.221.502.013.622l-9.712 5.59c-.346.199-.69.204-1.048.001C3.478 18.994.998 17.55 0 16.97V21c0 1.65 1.35 3 3 3h18c1.65 0 3-1.35 3-3V3c0-1.65-1.35-3-3-3z'/%3E%3C/svg%3E");
+}
+[data-project-site="github"] {
+  --eventzoid-site-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12'/%3E%3C/svg%3E");
+}
+[data-project-site="gitlab"] {
+  --eventzoid-site-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m23.6004 9.5927-.0337-.0862L20.3.9814a.851.851 0 0 0-.3362-.405.8748.8748 0 0 0-.9997.0539.8748.8748 0 0 0-.29.4399l-2.2055 6.748H7.5375l-2.2057-6.748a.8573.8573 0 0 0-.29-.4412.8748.8748 0 0 0-.9997-.0537.8585.8585 0 0 0-.3362.4049L.4332 9.5015l-.0325.0862a6.0657 6.0657 0 0 0 2.0119 7.0105l.0113.0087.03.0213 4.976 3.7264 2.462 1.8633 1.4995 1.1321a1.0085 1.0085 0 0 0 1.2197 0l1.4995-1.1321 2.4619-1.8633 5.006-3.7489.0125-.01a6.0682 6.0682 0 0 0 2.0094-7.003z'/%3E%3C/svg%3E");
+}
+.eventzoid-project-form label[data-project-site] { position: relative; }
+.eventzoid-project-form label[data-project-site] input[type="url"] { padding-inline-start: 31px; }
+.eventzoid-project-form label[data-project-site]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 10px;
+  bottom: calc((var(--input-height) - 14px) / 2);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.eventzoid-project-link [data-project-site],
+.eventzoid-project-form label[data-project-site]::before {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  background-color: currentColor;
+  mask: var(--eventzoid-site-icon) center / contain no-repeat;
+}
+.eventzoid-project-link [data-project-site] { order: -1; }
+.eventzoid-project-meta .eventzoid-project-link:has([data-project-site]) { gap: 5px; }
+:is(.eventzoid-project-line, .eventzoid-project-shortcut):has(a + a) .eventzoid-project-link span:first-child { display: none; }
 
 .eventzoid-project-pie {
   flex: none;

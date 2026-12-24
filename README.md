@@ -184,7 +184,7 @@ Checking a habit slot records the date and time you clicked. Unchecking clears t
 
 Open **EventZoid: Open Projects** from the command palette or use the folder icon on the ribbon. The panel docks on the right, so it can stay visible beside Day or Week.
 
-- **New project** needs just a title. The description and **Tracker link** are optional. Paste a web link to an epic, board or learning plan. The link opens in your browser. EventZoid never syncs with the tracker.
+- **New project** needs just a title. Use **Tasks links** for the web address of a board or issue list and **Git link** for the repository’s web address. Existing tracker links appear under **Tasks links**. Open the project and click **Tasks** or **Git** to visit either page in your browser.
 - Set **Default task calendar** to preselect a calendar for new tasks in this project, including when you choose the project in quick add or the task editor. You can override it for one task. Existing tasks stay put and subtasks inherit their parent’s calendar. Choose **No preference** to clear the default.
 - Search projects by title or description. Pinned projects come first. Select a title to see the full description and assigned tasks.
 - In an active project, click **New task** or type below the task list. Press **Enter** to save. The composer stays assigned to the open project for the next task. Tasks are unscheduled unless you pick a date.
@@ -192,7 +192,7 @@ Open **EventZoid: Open Projects** from the command palette or use the folder ico
 - Hover over a non-repeating task in an active project and click **Add sub-task** to create a child in the same project and calendar. Subtasks nest under their parent even across dates. Use the chevron to collapse or expand a branch. If the parent is outside the project, the subtask appears at the top level.
 - On desktop, drag an existing task onto the **middle** of another task in the same calendar to make it a subtask. Drop at the top or bottom edge to move it before or after that task. Repeating tasks must stay at the top level.
 - Change **Status** to **Parked** to remove a project from active lists and clear its pin. Set **Resurface on** to bring it back on a future date, or leave it blank until you reactivate it. **Finished** projects stay in the searchable archive. Existing assignments and dates stay intact in either state.
-- **Pin to Day** keeps up to three projects above Tasks on every day. Click a title to see the full description and assigned tasks from visible calendars. Click the arrow or domain to open the tracker.
+- **Pin to Day** keeps up to three projects above Tasks on every day. Click a title to see the full description and assigned tasks from visible calendars. Click a site icon or arrow to open the linked page. Linear, Jira, Todoist, GitHub and GitLab icons are bundled locally using [Simple Icons](https://github.com/simple-icons/simple-icons).
 - Choose a **Color** when creating or editing a project. It appears in the Projects list, the project header, pinned Day pills and small project labels on assigned tasks in Day, Inbox and Upcoming. Pick **Default** for a neutral label. Task calendar colors stay independent.
 - The pie after each project title in Projects and Day shows the share of assigned tasks checked off across all dates. Hover for the percentage and count. Each assigned checkbox counts once, including subtasks and recurring tasks. Cancelled tasks and hidden calendars are excluded.
 - Choose **Project** in the task composer or change it in the task editor. Each managed task can belong to one project, independently of its calendar, tags and parent. A recurring task belongs to the same project across occurrences. Select the project title in task details to open its description and task list. Habits and ordinary note checkboxes stay separate.
@@ -200,9 +200,11 @@ Open **EventZoid: Open Projects** from the command palette or use the folder ico
 
 ## Contacts
 
-Run **EventZoid: Open Contacts** or click the contact card on the ribbon. Choose **New contact**, pick **Person** (silhouette) or **Business** (storefront), and enter a name. Notes, phone, email, website and color are optional.
+Run **EventZoid: Open Contacts** or click the contact card on the ribbon. Choose **New contact**, pick **Person** (silhouette) or **Business** (storefront), and enter a name. Notes, phone, email, website, Instagram and color are optional.
 
-- Search by name, type, notes, phone, email or website. Open a name to see its details and tasks from visible calendars. Use the pencil to edit or delete it.
+- Enter an **Instagram** username, @handle or profile link. EventZoid saves just the username. Click the @handle in contact details to open the profile.
+- Use **Add link** for each additional web address on a person or business. Use the × beside a link to remove it. Blank rows are skipped when you save.
+- Search by name, type, notes, phone, email, website or Instagram handle. Open a name to see its details and tasks from visible calendars. Use the pencil to edit or delete it.
 - Create a task on a contact’s page to link it automatically. After you save your first contact, **Contact** also appears in the task composer and editor. One task can link to both a contact and a project. A recurring task shares its contact across occurrences.
 - Contact details live in the vault’s EventZoid plugin data. Managed tasks store only the contact ID. Deleting a contact leaves its tasks and their project assignments intact.
 

@@ -801,13 +801,50 @@ test("a task's project shortcut opens details and leaves an existing edit form a
   assert.equal(opened[1][0], details);
 });
 
+test("existing tracker URLs and Git links open separately and can be cleared independently", async () => {
+  const tracker = "https://example.org/repo/issues";
+  const gitLink = "https://example.org/repo";
+  const plugin = await projectsFixture({ projects: [{ id: "p", title: "Tools", tracker, gitLink: "file:///test" }] });
+  const original = plugin.projects.find("p");
+  assert.equal(original.tracker, tracker);
+  assert.equal(original.gitLink, "");
+  await plugin.projects.save(original, { ...original, gitLink });
+  const restored = await projectsFixture(plugin.saved);
+  const project = restored.projects.find("p");
+  const view = restored.views.get("eventzoid-projects")({});
+  view.scroller = new Element();
+  view.projectHeader(project, true);
+  assert.equal(find(view.scroller, el => el.attributes?.href === tracker).children[0].textContent, "Tasks");
+  assert.equal(find(view.scroller, el => el.attributes?.href === gitLink).children[0].textContent, "Git");
+  await restored.projects.save(project, { ...project, tracker: "" });
+  assert.equal(restored.projects.find("p").gitLink, gitLink);
+  assert.equal(restored.projects.find("p").tracker, "");
+});
+
+test("project site icons match hostnames and subdomains, ignoring lookalikes and paths", async () => {
+  const plugin = await projectsFixture();
+  const view = plugin.views.get("eventzoid-projects")({});
+  for (const [url, expected] of [
+    ["https://linear.app/team", "linear"], ["https://studio.atlassian.net/browse/DEV-1", "jira"],
+    ["https://app.todoist.com/app", "todoist"], ["https://GitHub.com/repo", "github"],
+    ["https://gitlab.com/group", "gitlab"], ["https://github.com.example.org", undefined],
+    ["https://notlinear.app/github.com", undefined], ["https://example.org/?url=gitlab.com", undefined],
+  ]) {
+    view.scroller = new Element();
+    view.projectHeader({ title: "Test", tracker: url, state: "Active" }, true);
+    const anchor = find(view.scroller, el => el.tag === "a");
+    assert.equal(anchor.lastElementChild.dataset.projectSite, expected, url);
+  }
+});
+
 test("project links accept plain web URLs only and cannot launch local commands", async () => {
   const plugin = await projectsFixture({ projects: [{ id: "p", title: "Music", tracker: "file:///tmp/test" }] });
   const projects = plugin.projects;
   const project = projects.find("p");
   assert.equal(project.tracker, "");
   for (const tracker of ["bad", "javascript:alert(1)", "file:///tmp/test", "https://u:p@example.org/"]) {
-    await assert.rejects(projects.save(project, { ...project, tracker }), /tracker link/);
+    await assert.rejects(projects.save(project, { ...project, tracker }), /tasks link/);
+    await assert.rejects(projects.save(project, { ...project, gitLink: tracker }), /Git link/);
   }
   await assert.rejects(projects.save(project, { ...project, title: " " }), /title/);
   plugin.saveData = async () => { throw new Error("Write failed"); };
