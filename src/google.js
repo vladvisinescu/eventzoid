@@ -132,7 +132,7 @@ class GoogleCalendar {
     try {
       const credentials = JSON.parse(this.secrets.getSecret(KEY));
       if (credentials?.clientId && credentials.refreshToken) return credentials;
-    } catch {}
+    } catch { /* Unreadable credentials leave the integration disconnected. */ }
     return null;
   }
 
@@ -181,7 +181,7 @@ class GoogleCalendar {
           headers: { Authorization: "Bearer " + token.access_token }, throw: false,
         });
         if (response.status < 400) candidate = readJson(response)?.id;
-      } catch {}
+      } catch { /* Missing identity is handled below without replacing the connection. */ }
       if (generation !== this.generation) throw new Error("Sign-in was cancelled.");
       if (!candidate) throw new Error("Could not verify the selected Google account. Your existing connection is still available.");
       if (candidate !== expectedCalendarId) {
@@ -199,7 +199,7 @@ class GoogleCalendar {
       const finish = (error, code) => {
         if (completed) return;
         completed = true;
-        clearTimeout(timeout);
+        globalThis.clearTimeout(timeout);
         this.cancelCallback = null;
         server.close();
         if (error) reject(error);
@@ -223,7 +223,7 @@ class GoogleCalendar {
         res.end("Google authorization received. You can close this tab and return to EventZoid.");
         finish(null, code);
       });
-      const timeout = setTimeout(() => finish(new Error("Google sign-in timed out. Please try again.")), 300000);
+      const timeout = globalThis.setTimeout(() => finish(new Error("Google sign-in timed out. Please try again.")), 300000);
       this.cancelCallback = () => finish(new Error("Sign-in was cancelled."));
       server.once("error", () => finish(new Error("EventZoid could not open the local sign-in callback.")));
       server.listen(0, "127.0.0.1", () => {

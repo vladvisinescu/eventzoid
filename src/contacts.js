@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 const { setIcon } = require("obsidian");
-const { randomUUID } = require("node:crypto");
+const { randomUUID } = typeof identifiers === "undefined" ? require("node:crypto") : identifiers;
 const { Directory, DirectoryView, action, colorPicker, projectColor, applyProjectColor, trackerUrl, trackerLink } = projects;
 
 const kinds = [
@@ -36,16 +36,17 @@ function readContacts(data) {
 
 class Contacts extends Directory {
   constructor(plugin, data) {
-    super(plugin, ContactsView, "contactId");
+    super(plugin, ContactsView, "contactId", readContacts);
     plugin.savedContacts = readContacts(data);
   }
 
+  reload(data) { this.plugin.savedContacts = readContacts(data.contacts); }
   get records() { return this.plugin.savedContacts; }
   get sorted() { return [...this.records].sort((a, b) => a.title.localeCompare(b.title)); }
   kindOf(contact) { return kindOf(contact); }
 
   save(previous, fields) {
-    return this.plugin.queueSave(state => {
+    return this.write(previous, state => {
       if (previous && !state.contacts.includes(previous)) throw new Error("This contact changed. Reopen it before saving.");
       const record = contactRecord(previous?.id ?? randomUUID(), fields);
       state.contacts = previous ? state.contacts.map(c => c === previous ? record : c) : [...state.contacts, record];
@@ -53,7 +54,7 @@ class Contacts extends Directory {
   }
 
   remove(contact) {
-    return this.plugin.queueSave(state => {
+    return this.write(contact, state => {
       if (!state.contacts.includes(contact)) throw new Error("This contact changed. Reopen it before deleting.");
       state.contacts = state.contacts.filter(c => c !== contact);
     });

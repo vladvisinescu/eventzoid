@@ -12,9 +12,9 @@ function removeTokens(text, tokens) {
 
 // Only an unambiguous full name can be linked without selecting a suggestion.
 function mention(text, contacts) {
-  const match = /(?<!\S)@(?=\S)/.exec(text);
+  const match = /(?:^|\s)@(?=\S)/.exec(text);
   if (!match || !contacts) return;
-  const from = match.index;
+  const from = match.index + match[0].length - 1;
   const rest = text.slice(from + 1).toLowerCase();
   const matches = contacts.sorted.filter(({ title }) => rest.startsWith(title.toLowerCase())
     && /^(?:$|\s|[,.;!?])/.test(rest.slice(title.length))).sort((a, b) => b.title.length - a.title.length);
@@ -163,22 +163,23 @@ class QuickEntry {
 
   choices(text) {
     const { plugin, options } = this.composer;
-    const tag = /(?<!\S)#([\p{L}\p{M}\p{N}_/-]*)$/u.exec(text);
+    const tag = /(?:^|\s)#([\p{L}\p{M}\p{N}_/-]*)$/u.exec(text);
     if (tag) {
       this.tagNames ??= plugin.taskTagNames({ includeCompleted: true });
       const { matches, create } = taskCalendars.tagChoices(tag[1], this.tagNames, options.tags);
-      return matches.map(name => ({ from: tag.index, value: "#" + name, title: "#" + name,
+      return matches.map(name => ({ from: text.length - tag[1].length - 1, value: "#" + name, title: "#" + name,
         detail: create ? "New tag" : "Tag", icon: create ? "plus" : "tag" }));
     }
     this.tagNames = null;
-    const at = /(?<!\S)@([^@#]*)$/.exec(text);
-    if (at && this.contacts && (!this.mention || this.mention.from === at.index) && !/\s$/.test(at[1])) {
+    const at = /(?:^|\s)@([^@#]*)$/.exec(text);
+    const atStart = at && text.length - at[1].length - 1;
+    if (at && this.contacts && (!this.mention || this.mention.from === atStart) && !/\s$/.test(at[1])) {
       const query = at[1].toLowerCase();
       const matches = this.contacts.sorted.filter(c => c.title.toLowerCase().includes(query));
       if (matches.length) return matches.sort((a, b) =>
         a.title.toLowerCase().indexOf(query) - b.title.toLowerCase().indexOf(query)).map(contact => {
         const kind = this.contacts.kindOf(contact);
-        return { from: at.index, title: contact.title, contact, detail: kind.label, icon: kind.icon };
+        return { from: atStart, title: contact.title, contact, detail: kind.label, icon: kind.icon };
       });
     }
     return quickDates.dateChoices(text, new Date(), plugin.schedule).filter(choice =>

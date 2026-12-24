@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-const { MarkdownView, Notice, setIcon } = require("obsidian");
-const { randomUUID } = require("node:crypto");
+const { ItemView, MarkdownView, Notice, Platform, setIcon } = require("obsidian");
+const { randomUUID } = typeof identifiers === "undefined" ? require("node:crypto") : identifiers;
 const { dateKey } = calendar;
 
 const SCRATCH_VIEW_TYPE = "eventzoid-scratch";
@@ -17,7 +17,7 @@ function isScratchFile(file) {
 }
 
 async function waitForSave(view) {
-  while (view.saving) await new Promise((resolve) => setTimeout(resolve, 20));
+  while (view.saving) await new Promise((resolve) => view.contentEl.ownerDocument.defaultView.setTimeout(resolve, 20));
 }
 
 class ScratchView extends MarkdownView {
@@ -523,4 +523,88 @@ class ScratchView extends MarkdownView {
   }
 }
 
-module.exports = { ScratchView, SCRATCH_VIEW_TYPE, SCRATCH_FOLDER, waitForSave };
+// Keep the list in the tab history. Obsidian owns editing, renaming and
+// saving on the phone, and its Back action returns to the list.
+class MobileMemoView extends ItemView {
+  constructor(leaf, plugin) {
+    super(leaf);
+    this.plugin = plugin;
+  }
+
+  getViewType() { return SCRATCH_VIEW_TYPE; }
+  getDisplayText() { return "Memo"; }
+  getIcon() { return "notebook-pen"; }
+
+  async onOpen() {
+    this.contentEl.empty();
+    this.contentEl.addClass("eventzoid-day-view", "eventzoid-inbox-view", "eventzoid-mobile-memos");
+    const toolbar = this.contentEl.createDiv("eventzoid-day-section-toolbar");
+    this.plugin.mobileMenu(toolbar, "Memo");
+    toolbar.createEl("h3", { text: "Memo" });
+    this.newButton = toolbar.createEl("button", { cls: "eventzoid-cta is-compact", attr: { type: "button" } });
+    setIcon(this.newButton.createSpan(), "plus");
+    this.newButton.createSpan({ text: "New memo" });
+    this.newButton.addEventListener("click", () => this.createNote());
+    const body = this.contentEl.createDiv("eventzoid-inbox-scroll");
+    this.search = body.createDiv("eventzoid-project-search").createEl("input", {
+      attr: { type: "search", placeholder: "Search memos…", "aria-label": "Search memos" },
+    });
+    this.groups = body.createDiv("eventzoid-scratch-groups");
+    this.search.addEventListener("input", () => this.renderNotes());
+    const { vault } = this.app;
+    for (const name of ["create", "modify", "delete", "rename"]) {
+      this.registerEvent(vault.on(name, (file, oldPath) => {
+        if (inScratch(file.path) || (oldPath && inScratch(oldPath))) this.renderNotes();
+      }));
+    }
+    this.renderNotes();
+  }
+
+  files() {
+    return this.app.vault.getMarkdownFiles().filter(file => inScratch(file.path))
+      .sort((a, b) => b.stat.mtime - a.stat.mtime || b.stat.ctime - a.stat.ctime || a.path.localeCompare(b.path));
+  }
+
+  renderNotes() {
+    const query = this.search.value.trim().toLowerCase();
+    const files = this.files().filter(file => file.basename.toLowerCase().includes(query));
+    this.groups.empty();
+    if (!files.length) {
+      this.groups.createEl("p", { cls: "eventzoid-muted", text: query ? "No matching memos." : "No memos yet." });
+      return;
+    }
+    let previousDay, list;
+    for (const file of files) {
+      const modified = new Date(file.stat.mtime);
+      const day = dateKey(modified);
+      if (day !== previousDay) {
+        const section = this.groups.createEl("section", { cls: "eventzoid-scratch-day" });
+        section.createEl("h3", { text: dayFormat.format(modified) });
+        list = section.createEl("ul", { cls: "eventzoid-scratch-list" });
+        previousDay = day;
+      }
+      const button = list.createEl("li").createEl("button", { cls: "eventzoid-scratch-open", attr: { type: "button" } });
+      button.createEl("time", { text: timeFormat.format(modified), attr: { datetime: modified.toISOString() } });
+      button.createSpan({ cls: "eventzoid-scratch-title", text: file.basename });
+      button.addEventListener("click", () => this.openNote(file));
+    }
+  }
+
+  async openNote(file) {
+    try {
+      await this.leaf.openFile(file, { active: true, state: { mode: "source", source: false } });
+    } catch { new Notice("Could not open the memo."); }
+  }
+
+  async createNote() {
+    if (this.newButton.disabled) return;
+    this.newButton.disabled = true;
+    try {
+      const file = await this.plugin.createScratchNote();
+      if (this.leaf.view === this) await this.openNote(file);
+    } catch { new Notice("Could not create the memo."); }
+    finally { this.newButton.disabled = false; }
+  }
+}
+
+module.exports = { ScratchView: Platform?.isMobile ? MobileMemoView : ScratchView, SCRATCH_VIEW_TYPE, SCRATCH_FOLDER, waitForSave };

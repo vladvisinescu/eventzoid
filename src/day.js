@@ -118,6 +118,7 @@ class DayView extends MarkdownView {
     if (this.plugin.mobile) {
       this.newButton = dates.createEl("button", { text: "Inbox", cls: "eventzoid-cta", attr: { type: "button" } });
       this.newButton.addEventListener("click", () => this.plugin.openInbox());
+      this.plugin.mobileMenu(dates, "Day");
     } else {
       this.newButton = dates.createEl("button", { cls: "eventzoid-cta", attr: { type: "button" } });
       setIcon(this.newButton.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
@@ -209,7 +210,7 @@ class DayView extends MarkdownView {
 
   setLoading(loading) {
     this.sections.hidden = loading;
-    this.newButton.disabled = loading;
+    this.newButton.disabled = loading && !this.plugin.mobile;
   }
 
   showDay(key) { return this.go(key); }

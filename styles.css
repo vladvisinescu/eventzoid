@@ -4730,8 +4730,8 @@ body.is-mobile .eventzoid-day-view .eventzoid-dialog {
 }
 
 /* Underwater Local insets the mobile tab by 10px. Keep the system safe areas
-   and floating navigation, but take Day and Inbox to the edge of the screen. */
-body.is-mobile .workspace-tab-container:has(.workspace-leaf.mod-active > .workspace-leaf-content:is([data-type="eventzoid-day"], [data-type="eventzoid-inbox"])) {
+   and floating navigation, but take EventZoid views to the edge of the screen. */
+body.is-mobile .workspace-tab-container:has(.workspace-leaf.mod-active > .workspace-leaf-content[data-type^="eventzoid-"]) {
   margin: 0;
   border-radius: 0;
   background-color: var(--background-primary);
@@ -4807,3 +4807,44 @@ body.is-mobile .eventzoid-day-view .eventzoid-quick-mirror { font-size: 16px; }
 body.is-mobile .eventzoid-quick-menu { max-height: 176px; }
 body.is-mobile .eventzoid-quick-menu button { min-height: 42px; }
 body.is-mobile .eventzoid-quick-preview button { min-height: 34px; }
+
+body.is-mobile .eventzoid-day-view button.eventzoid-mobile-menu {
+  flex: none;
+  width: 36px;
+  height: 40px;
+  color: var(--text-normal);
+  padding: 0;
+}
+body.is-mobile .eventzoid-day-view button.eventzoid-mobile-menu svg { width: 19px; height: 19px; }
+body.is-mobile .eventzoid-day-view:is(.eventzoid-projects-view, .eventzoid-mobile-memos)
+  > .eventzoid-day-section-toolbar > :is(h3, .eventzoid-project-back) { margin-inline-end: auto; }
+body.is-mobile .workspace-leaf-content[data-type="eventzoid-scratch"] .view-content.eventzoid-mobile-memos {
+  --eventzoid-inbox-inset: 12px;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  overflow: hidden;
+  padding: 0;
+}
+body.is-mobile .eventzoid-mobile-memos .eventzoid-scratch-groups { padding: 8px 14px; }
+body.is-mobile .eventzoid-mobile-memos .eventzoid-scratch-open {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+  border-radius: 0;
+}
+body.is-mobile .eventzoid-mobile-memos .eventzoid-scratch-open time {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+body.is-mobile .eventzoid-projects-view .eventzoid-project-line :is(button, a) { min-height: 40px; }
+body.is-mobile .eventzoid-projects-view .eventzoid-project-line button.clickable-icon { min-width: 36px; }
+body.is-mobile .eventzoid-projects-view .eventzoid-project-form input:not([type="radio"], [type="checkbox"]),
+body.is-mobile .eventzoid-inbox-view input[type="search"] { font-size: 16px; }
+body.is-mobile .eventzoid-projects-view .eventzoid-project-colors { flex-wrap: wrap; }
+@container eventzoid-inbox (max-width: 355px) {
+  body.is-mobile .eventzoid-inbox-view > .eventzoid-day-section-toolbar { padding-inline: 5px; gap: 3px; }
+  body.is-mobile .eventzoid-inbox-tabs button { font-size: 12px; padding-inline: 3px; }
+}

@@ -99,11 +99,11 @@ export function mount(panel, overrides = {}) {
   return {
     render,
     schedule(read) {
-      clearTimeout(timer);
-      timer = setTimeout(() => render(...read()), 200);
+      doc.defaultView.clearTimeout(timer);
+      timer = doc.defaultView.setTimeout(() => render(...read()), 200);
     },
     destroy() {
-      clearTimeout(timer);
+      doc.defaultView.clearTimeout(timer);
       observer.disconnect();
       toolbar.destroy();
       map.destroy();

@@ -60,7 +60,7 @@ class Zoho {
     try {
       const a = JSON.parse(this.secrets.getSecret(KEY));
       if (a?.client && a.secret && a.refresh && Object.hasOwn(REGIONS, a.region)) return a;
-    } catch {}
+    } catch { /* Unreadable credentials leave the integration disconnected. */ }
     return null;
   }
 

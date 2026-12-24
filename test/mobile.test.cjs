@@ -7,7 +7,7 @@ const bundle = require("../scripts/build.cjs");
 
 async function mobile() {
   const files = new Map(), views = new Map(), commands = new Map();
-  const data = { projects: [{ id: "p" }], savedWorkspaces: [{ name: "Desktop" }], contacts: [{ id: "c", title: "Studio", kind: "business" }, { id: "a", title: "Alex" }] };
+  const data = { projects: [{ id: "p", title: "Website", desktopOnly: true }], savedWorkspaces: [{ name: "Desktop" }], contacts: [{ id: "c", title: "Studio", kind: "business" }, { id: "a", title: "Alex" }] };
   const vault = {
     on() {},
     getMarkdownFiles: () => [...files.values()].filter(f => f.extension === "md"),
@@ -36,11 +36,11 @@ async function mobile() {
   }
   const module = { exports: {} };
   runInNewContext(bundle, {
-    module, TextEncoder, TextDecoder, structuredClone, setTimeout, clearTimeout,
+    module, TextEncoder, TextDecoder, structuredClone, setTimeout, clearTimeout, URL,
     crypto: { getRandomValues: webcrypto.getRandomValues.bind(webcrypto) },
     require(name) {
       assert.equal(name, "obsidian", "Mobile imported " + name);
-      return { Platform: { isMobile: true }, ItemView: class {}, MarkdownView: class {}, Plugin };
+      return { Platform: { isMobile: true }, ItemView: class { constructor(leaf) { this.leaf = leaf; this.app = leaf.app; } }, MarkdownView: class {}, Plugin };
     },
   });
   const plugin = new module.exports();
@@ -51,8 +51,8 @@ async function mobile() {
 test("the mobile bundle starts with only Obsidian, exposes Inbox and Day and waits for the workspace before opening Day", async () => {
   assert.equal(require("../manifest.json").isDesktopOnly, false);
   const { plugin, views, commands, files } = await mobile();
-  assert.deepEqual([...views.keys()].sort(), ["eventzoid-day", "eventzoid-inbox"]);
-  assert.deepEqual([...commands.keys()].sort(), ["day", "inbox", "task-new"]);
+  assert.deepEqual([...views.keys()].sort(), ["eventzoid-contacts", "eventzoid-day", "eventzoid-inbox", "eventzoid-projects", "eventzoid-scratch"]);
+  assert.deepEqual([...commands.keys()].sort(), ["contacts", "day", "inbox", "projects", "scratch", "scratch-new", "task-new"]);
   assert.equal(files.size, 0);
   assert.equal(plugin.google, undefined);
   assert.equal(plugin.llama, undefined);
@@ -84,20 +84,20 @@ test("mobile creates the first task list, edits and checks tasks, and records ha
   plugin.onunload();
 });
 
-test("note completion uses desktop SHA-256 keys and retains settings synced after launch", async () => {
+test("note completion checks the desktop fingerprint without writing plugin data", async () => {
   const { plugin, data, vault } = await mobile();
   data.savedWorkspaces.push({ name: "New" });
+  data.noteCompletions = { legacy: "2026-12-01" };
   const prior = structuredClone(data);
+  plugin.saveData = () => assert.fail("Unrelated settings write");
   const file = await vault.create("Notes.md", "- [ ] Café");
   const cache = { listItems: [{ task: " ", position: { start: { line: 0 } } }] };
   await plugin.noteTasks.index(file, cache, file.data);
   const [event] = plugin.inboxTasks().tasks;
+  assert.equal(event.noteTask.revision, createHash("sha256").update(file.data).digest("hex"));
   await plugin.setNoteChecked(event, true);
   assert.equal(file.data, "- [x] Café");
-  const key = createHash("sha256").update(JSON.stringify([file.path, 0, "Café"])).digest("hex");
-  const { noteCompletions, ...rest } = data;
-  assert.deepEqual(Object.keys(noteCompletions), [key]);
-  assert.deepEqual(rest, prior);
+  assert.deepEqual(data, prior);
   plugin.onunload();
 });
 
@@ -124,16 +124,19 @@ test("mobile reuses a restored Day tab, then preserves the date when returning f
   const view = leaf.view = views.get("eventzoid-day")(leaf);
   const visits = [];
   view.key = "2001-01-01";
-  view.showDay = async key => { visits.push(key); view.key = key; };
+  view.showDay = async key => { visits.push(key); view.key = view.loadedDay = key; };
   workspace.getLeavesOfType = type => type === "eventzoid-day" ? [leaf] : [];
   workspace.revealLeaf = async current => { assert.equal(current, leaf); };
   workspace.setActiveLeaf = () => {};
   await workspace.ready();
   assert.deepEqual(visits, [require("../src/calendar").dateKey(new Date())]);
-  view.key = "2025-11-03";
+  view.key = view.loadedDay = "2025-11-03";
   await commands.get("day").callback();
   assert.equal(view.key, "2025-11-03");
   assert.equal(visits.length, 1);
+  view.loadedDay = null;
+  await commands.get("day").callback();
+  assert.equal(visits[1], "2025-11-03");
   plugin.onunload();
 });
 
@@ -155,6 +158,88 @@ test("mobile can assign a saved contact without opening a desktop directory or w
   await plugin.createTask({ title: "Send quote", contactId: "c", start: null, end: null, allDay: false }, { calendarId });
   assert.equal([...plugin.taskStore.entries.values()][0].editableRecord.contactId, "c");
   assert.deepEqual(data, prior);
+  plugin.onunload();
+});
+
+test("mobile Memo lists only Markdown memos and opens new files in the native editor", async () => {
+  const { plugin, views, vault } = await mobile();
+  const leaf = { app: plugin.app, async openFile(file, options) { this.opened = { file, options }; } };
+  const memo = leaf.view = views.get("eventzoid-scratch")(leaf);
+  memo.newButton = { disabled: false };
+  await vault.create("Elsewhere.md", "Outside");
+  await vault.create("EventZoid Scratch/Plan.canvas", "{}");
+  const old = await vault.create("EventZoid Scratch/Untitled memo.md", "Keep");
+  old.stat = { mtime: 1 };
+  await memo.createNote();
+  const { file, options } = leaf.opened;
+  file.stat = { mtime: 2 };
+  assert.equal(file.path, "EventZoid Scratch/Untitled memo 2.md");
+  assert.match(file.data, /eventzoid-type: Memo/);
+  assert.equal(old.data, "Keep");
+  assert.equal(options.state.mode, "source");
+  assert.deepEqual(memo.files(), [file, old]);
+  plugin.onunload();
+});
+
+test("mobile Projects can pin and update existing projects but cannot create or delete them", async () => {
+  const { plugin, data } = await mobile();
+  const project = plugin.projects.find("p");
+  await assert.rejects(plugin.projects.save(null, { title: "New" }), /desktop/);
+  await assert.rejects(plugin.projects.remove(project), /desktop/);
+  data.projects.push({ id: "other", title: "Other", opaque: 12 });
+  await plugin.projects.save(project, { ...project, pinned: true });
+  assert.equal(plugin.projects.find("p").pinned, true);
+  assert.equal(data.projects[0].desktopOnly, true);
+  assert.deepEqual(data.projects[1], { id: "other", title: "Other", opaque: 12 });
+  data.projects[0].title = "Desktop edit";
+  await assert.rejects(plugin.projects.save(plugin.projects.find("p"), project), /another device/);
+  assert.equal(data.projects[0].title, "Desktop edit");
+  plugin.onunload();
+});
+
+test("mobile rejects ambiguous duplicate project IDs without changing the saved records", async () => {
+  const { plugin, data } = await mobile();
+  const project = plugin.projects.find("p");
+  data.projects.push({ id: "p", title: "Another copy" });
+  const prior = structuredClone(data);
+  await assert.rejects(plugin.projects.save(project, { ...project, pinned: true }), /another device/);
+  assert.deepEqual(data, prior);
+  plugin.onunload();
+});
+
+test("mobile contact writes preserve synced siblings, desktop settings and task assignments", async () => {
+  const { plugin, data } = await mobile();
+  const prior = structuredClone(data);
+  await plugin.contacts.save(null, { title: "Mira", phone: "123", kind: "person" });
+  const mira = plugin.contacts.sorted.find(item => item.title === "Mira");
+  assert.equal(mira.phone, "123");
+  data.contacts[0].description = "Desktop notes";
+  data.contacts[2].extra = "preserved";
+  await plugin.contacts.save(mira, { ...mira, kind: "business", website: "https://example.org" });
+  const edited = plugin.contacts.find(mira.id);
+  assert.equal(edited.website, "https://example.org/");
+  assert.equal(plugin.contacts.kindOf(edited).icon, "store");
+  assert.equal(data.contacts[2].extra, "preserved");
+  await assert.rejects(plugin.contacts.remove(mira), /another device/);
+  const calendarId = await plugin.taskStore.create("Work", "#459F9A");
+  await plugin.refreshTaskCalendars();
+  await plugin.createTask({ title: "Call", contactId: mira.id, projectId: "p", start: null, end: null, allDay: false }, { calendarId });
+  assert.equal(plugin.contacts.tasks(mira.id).length, 1);
+  await plugin.contacts.remove(edited);
+  assert.equal(plugin.contacts.find(mira.id), undefined);
+  assert.equal(data.contacts[0].description, "Desktop notes");
+  assert.equal(plugin.projects.tasks("p").length, 1);
+  assert.deepEqual(data.projects, prior.projects);
+  assert.deepEqual(data.savedWorkspaces, prior.savedWorkspaces);
+  plugin.onunload();
+});
+
+test("mobile contact creation handles an empty work directory", async () => {
+  const { plugin, data } = await mobile();
+  delete data.contacts;
+  await plugin.contacts.save(null, { title: "First" });
+  assert.equal(data.contacts.length, 1);
+  assert.equal(plugin.contacts.sorted[0].title, "First");
   plugin.onunload();
 });
 

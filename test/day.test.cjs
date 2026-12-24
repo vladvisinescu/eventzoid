@@ -321,3 +321,30 @@ test("Day notifies Week after loading another date and clearing the date on clos
   await view.onClose();
   assert.deepEqual(updates, ["2026-12-10", "2026-12-11", null]);
 });
+
+test("mobile keeps Inbox available and can retry a temporarily unavailable journal", async () => {
+  const key = "2026-12-10";
+  const file = new TFile("EventZoid Days/" + key + ".md", "Existing journal");
+  let reads = 0;
+  const app = { vault: {
+    getAbstractFileByPath: () => file,
+    async read() {
+      if (++reads === 1) throw new Error("Downloading");
+      return file.data;
+    },
+  } };
+  const view = new DayView({ app }, { app, mobile: true, async ensureNoteFolder() {}, refreshDayHighlights() {} });
+  const element = { empty() {}, setText() {} };
+  view.sections = {};
+  view.newButton = {};
+  view.allDaySection = {};
+  view.allDayStatus = view.routines = view.routineStatus = view.heading = view.status = element;
+  view.renderAllDayEvents = view.refreshRoutines = () => {};
+  await view.setState({ day: key });
+  assert.equal(view.sections.hidden, true);
+  assert.equal(view.newButton.disabled, false);
+  await view.setState({ day: key });
+  assert.equal(view.loadedDay, key);
+  assert.equal(view.sections.hidden, false);
+  assert.equal(view.file.data, "Existing journal");
+});

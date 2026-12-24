@@ -6,7 +6,7 @@ const months = "january february march april may june july august september octo
 const weekdays = DAYS.map(day => day.toLowerCase());
 const names = list => list.flatMap(name => [name, name.slice(0, 3)]).join("|");
 const month = names(months);
-const recurrence = /(?<!\S)(?:every\b|(?:daily|weekly|fortnightly|monthly|yearly)(?=\s+(?:at|from|on|until)\b|$))/i;
+const recurrence = /(?:^|\s)(?:every\b|(?:daily|weekly|fortnightly|monthly|yearly)(?=\s+(?:at|from|on|until)\b|$))/i;
 const datePattern = new RegExp(String.raw`(?:day after tomorrow|today|tod|tomorrow|tom|tmr|(?:this |next )?weekend|next week|nwe|nw|next month|(?:next )?(?:${names(weekdays)})|in \d{1,3} (?:days?|weeks?|months?)|\d{1,2} (?:${month})|(?:${month}) \d{1,2}|\d{1,2}\/\d{1,2})`, "i");
 const hour = String.raw`(?:noon|\d{1,2}(?::\d{2})?(?: ?[ap]m)?)`;
 const timePattern = new RegExp(String.raw`(?:(?:from |at )?(${hour})(?:\s*[-–—]\s*| to )(${hour})|at (${hour})|(noon|\d{1,2}:\d{2}(?: ?[ap]m)?|\d{1,2} ?[ap]m))`, "i");
@@ -57,8 +57,15 @@ function clockMinutes(value) {
 }
 
 // Require whole expressions so identifiers, URLs, tags and email addresses stay intact.
-function expressions(text, pattern) {
-  return text.matchAll(new RegExp(String.raw`(?<!\S)${pattern.source}(?=$|\s|[,!?;]|\.(?!\d))`, "gi"));
+function* expressions(text, pattern) {
+  // Include the leading space in the match, but keep token offsets on the word.
+  // Older mobile WebViews cannot even parse a regex with lookbehind.
+  const re = new RegExp(String.raw`(?:^|\s)(${pattern.source})(?=$|\s|[,!?;]|\.(?!\d))`, "gi");
+  for (const match of text.matchAll(re)) {
+    const [whole, ...parts] = match;
+    parts.index = match.index + whole.length - parts[0].length;
+    yield parts;
+  }
 }
 
 function parseDates(text, today, schedule = {}) {
@@ -95,15 +102,16 @@ const phrases = ["today", "tomorrow", "day after tomorrow", "this weekend", "nex
 function dateChoices(text, today, schedule) {
   const lower = text.toLowerCase();
   if (recurrence.test(lower)) return [];
-  for (const match of lower.matchAll(/(?<!\S)[a-z]/g)) {
-    if (lower.length - match.index > 18) continue;
-    const query = lower.slice(match.index);
+  for (const match of lower.matchAll(/(?:^|\s)[a-z]/g)) {
+    const start = match.index + match[0].length - 1;
+    if (lower.length - start > 18) continue;
+    const query = lower.slice(start);
     if (query.length < 2) continue;
     const matches = phrases.filter(name => name.startsWith(query));
     if (!matches.length) continue;
     if (parseDates(query, today, schedule).length) return [];
     return matches.map(name => ({
-      from: match.index, to: text.length, value: name, icon: name === "noon" ? "clock" : "calendar-days",
+      from: start, to: text.length, value: name, icon: name === "noon" ? "clock" : "calendar-days",
       title: name.startsWith("next ") && weekdays.includes(name.slice(5))
         ? "Next " + name[5].toUpperCase() + name.slice(6) : name[0].toUpperCase() + name.slice(1),
       detail: parseDates(name, today, schedule)[0].label,

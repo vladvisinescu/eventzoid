@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
-const { ItemView, Notice, setIcon } = require("obsidian");
-const { randomUUID } = require("node:crypto");
-const { shell } = require("electron");
+const { ItemView, Notice, Platform, setIcon } = require("obsidian");
+const { randomUUID } = typeof identifiers === "undefined" ? require("node:crypto") : identifiers;
+const shell = Platform?.isMobile ? null : require("electron").shell;
 
 const VIEW_TYPE = "eventzoid-projects";
 const ICON = "folder-kanban";
@@ -41,7 +41,8 @@ function stateOf(project, today = dateKey(new Date())) {
 
 function trackerUrl(text, label = "tracker link") {
   if (!text) return "";
-  const url = URL.canParse(text) && new URL(text);
+  let url;
+  try { url = new URL(text); } catch { /* Report the same validation message below. */ }
   if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) {
     throw new Error("Enter an http:// or https:// " + label + " without login credentials.");
   }
@@ -92,6 +93,7 @@ function trackerLink(parent, project, link = project.tracker, label = "tracker")
   } });
   a.createSpan({ text: url.host.replace(/^www\./, "") });
   setIcon(a.createSpan({ attr: { "aria-hidden": "true" } }), "arrow-up-right");
+  if (!shell) return; // Mobile follows the validated HTTPS/HTTP anchor directly.
   a.addEventListener("click", event => {
     event.preventDefault();
     event.stopPropagation();
@@ -100,11 +102,13 @@ function trackerLink(parent, project, link = project.tracker, label = "tracker")
 }
 
 class Directory {
-  constructor(plugin, View, taskKey) {
+  constructor(plugin, View, taskKey, read) {
     const { type, title, icon } = View;
     this.plugin = plugin;
     this.type = type;
     this.taskKey = taskKey;
+    this.field = title.toLowerCase();
+    this.read = read;
     this.View = View;
     plugin.registerView(type, leaf => new View(leaf, this));
     plugin.addCommand({ id: title.toLowerCase(), name: "Open " + title, callback: () => this.open() });
@@ -113,19 +117,44 @@ class Directory {
 
   find(id) { return this.records.find(item => item.id === id); }
 
+  // Rebind only an unchanged record. Keep unrelated fields from newer clients.
+  write(previous, update) {
+    return this.plugin.queueSave(data => {
+      const field = this.field;
+      const raw = data[field] ?? [];
+      if (!Array.isArray(raw)) throw new Error("Cannot read " + field + ".");
+      const list = [...raw];
+      if (previous) {
+        const index = raw.findIndex(item => item?.id === previous.id);
+        const current = this.read(raw).find(item => item.id === previous.id);
+        if (!current || raw.some((item, i) => i !== index && item?.id === previous.id)
+          || JSON.stringify(current) !== JSON.stringify(previous)) {
+          throw new Error("This record changed on another device. Reload the vault before editing.");
+        }
+        list[index] = previous;
+      }
+      const state = { [field]: list };
+      update(state);
+      data[field] = state[field].map(item => {
+        if (!previous || item?.id !== previous.id) return item;
+        return { ...raw.find(entry => entry?.id === previous.id), ...item };
+      });
+    });
+  }
+
   async open(id) {
     const { workspace } = this.plugin.app;
     // A task link should never reveal another tab's unfinished edit form.
     const available = workspace.getLeavesOfType(this.type).find(leaf => !id || !leaf.view.editing);
-    let leaf = available ?? workspace.getRightLeaf(false);
+    let leaf = available ?? (this.plugin.mobile ? workspace.getLeaf("tab") : workspace.getRightLeaf(false));
     if (!available && leaf?.view instanceof DirectoryView && leaf.view.editing) leaf = workspace.getLeaf("tab");
     if (!leaf) return;
     if (leaf.getViewState().type !== this.type) await leaf.setViewState({ type: this.type, active: true });
     await leaf.loadIfDeferred();
     if (!(leaf.view instanceof this.View)) return;
-    if (!leaf.view.editing) leaf.view.show(id);
+    if (!leaf.view.editing && (!this.plugin.mobile || id || !available)) leaf.view.show(id);
     await workspace.revealLeaf(leaf);
-    workspace.setActiveLeaf(leaf, { focus: true });
+    workspace.setActiveLeaf(leaf, { focus: !this.plugin.mobile });
   }
 
   refresh() {
@@ -148,15 +177,17 @@ class Directory {
 
 class Projects extends Directory {
   constructor(plugin, data) {
-    super(plugin, ProjectsView, "projectId");
+    super(plugin, ProjectsView, "projectId", readProjects);
     plugin.savedProjects = readProjects(data);
   }
 
+  reload(data) { this.plugin.savedProjects = readProjects(data.projects); }
   get records() { return this.plugin.savedProjects; }
   get active() { return this.records.filter(p => stateOf(p) === "Active"); }
 
   save(previous, fields) {
-    return this.plugin.queueSave(state => {
+    if (this.plugin.mobile && !previous) return Promise.reject(new Error("Create projects on desktop."));
+    return this.write(previous, state => {
       if (previous && !state.projects.includes(previous)) throw new Error("This project changed. Reopen it before saving.");
       const title = fields.title.trim();
       if (!title) throw new Error("Enter a project title.");
@@ -166,7 +197,7 @@ class Projects extends Directory {
         throw new Error("Choose a future date or leave Resurface on empty.");
       }
       const pinned = stateName === "Active" && Boolean(fields.pinned);
-      if (pinned && state.projects.filter(p => p !== previous && p.pinned).length >= PIN_LIMIT) {
+      if (pinned && state.projects.filter(p => p !== previous && p?.pinned).length >= PIN_LIMIT) {
         throw new Error("Unpin a project first. Day shows up to three.");
       }
       const record = {
@@ -179,7 +210,8 @@ class Projects extends Directory {
   }
 
   remove(project) {
-    return this.plugin.queueSave(state => {
+    if (this.plugin.mobile) return Promise.reject(new Error("Delete projects on desktop."));
+    return this.write(project, state => {
       if (!state.projects.includes(project)) throw new Error("This project changed. Reopen it before deleting.");
       state.projects = state.projects.filter(p => p !== project);
     });
@@ -305,6 +337,7 @@ class DirectoryView extends ItemView {
     this.snapshot = directory.records;
     this.renderedDay = dateKey(new Date());
     this.toolbar.empty();
+    if (this.plugin.mobile) this.plugin.mobileMenu(this.toolbar, this.getDisplayText());
     this.scroller.empty();
     const current = directory.find(this.selected);
     if (current) {
@@ -393,7 +426,7 @@ class DirectoryView extends ItemView {
         restore?.();
       } finally { busy = false; }
     };
-    if (record) {
+    if (record && !(this.plugin.mobile && this.directory.taskKey === "projectId")) {
       const confirm = form.createDiv("eventzoid-project-confirm");
       confirm.hidden = true;
       confirm.createEl("p", { text: "Delete “" + record.title + "”? Its tasks will stay in their calendars." });
@@ -439,12 +472,12 @@ class ProjectsView extends DirectoryView {
     const projects = this.directory;
     const heading = this.toolbar.createEl("h3", { text: "Projects" });
     heading.createSpan({ text: String(projects.records.length) });
-    action(this.toolbar, "New project", () => this.edit(), "plus", "eventzoid-cta is-compact");
+    if (!this.plugin.mobile) action(this.toolbar, "New project", () => this.edit(), "plus", "eventzoid-cta is-compact");
     if (!projects.records.length) {
       const empty = this.scroller.createDiv("eventzoid-project-empty");
       setIcon(empty.createDiv(), ICON);
       empty.createEl("strong", { text: "No projects yet" });
-      empty.createEl("p", { text: "Create a project, then pin it to keep it in sight in Day." });
+      empty.createEl("p", { text: this.plugin.mobile ? "Projects created on desktop will appear here." : "Create a project, then pin it to keep it in sight in Day." });
       return;
     }
     this.search((list, query) => {

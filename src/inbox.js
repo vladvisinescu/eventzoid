@@ -55,6 +55,7 @@ class InboxView extends ItemView {
     setIcon(this.newTaskButton.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     this.newTaskButton.createSpan({ text: "New task" });
     this.newTaskButton.addEventListener("click", () => this.taskRows.startDraft());
+    if (this.plugin.mobile) this.plugin.mobileMenu(toolbar, "Inbox");
     const active = this.inboxPanel.createDiv("eventzoid-inbox-active");
     const list = active.createDiv("eventzoid-day-task-list");
     this.completed = taskList.completedSection(this.inboxPanel);

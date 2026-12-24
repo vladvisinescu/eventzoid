@@ -43,10 +43,10 @@ const bundle = [
     return mobileIdentifiers;
   })() : require("node:crypto");`,
   bundleModule("calendar"), desktop("google"), desktop("weather"),
-  bundleModule("habits"), bundleModule("pickers"), bundleModule("dialogs"), desktop("scratch"), bundleModule("hours"), bundleModule("journal"),
+  bundleModule("habits"), bundleModule("pickers"), bundleModule("dialogs"), bundleModule("scratch"), bundleModule("hours"), bundleModule("journal"),
   bundleModule("quick-dates", "quickDates"), bundleModule("quick-entry", "quickEntry"),
   bundleModule("task-options", "taskOptions"), bundleModule("task-composer", "taskComposer"), bundleModule("task-list", "taskList"), bundleModule("day"), bundleModule("inbox"),
-  bundleModule("note-tasks", "noteTasks"), bundleModule("task-calendars", "taskCalendars"), desktop("workspaces"), desktop("projects"), desktop("contacts"),
+  bundleModule("note-tasks", "noteTasks"), bundleModule("task-calendars", "taskCalendars"), desktop("workspaces"), bundleModule("projects"), bundleModule("contacts"),
   desktop("todoist"), desktop("opentodo"), desktop("zoho"), desktop("integrations"),
   bundleModule("overview"), desktop("brain-dump", "brainDump"), desktop("home"),
   desktop("assist"), desktop("event-links-prototype", "eventLinksPrototype"),

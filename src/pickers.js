@@ -189,7 +189,6 @@ function renderTimePicker(popup, input, choose, allowEndOfDay, durationFor) {
 
 function createPickerField(parent, { type, label, value = "", attr = {}, allowEndOfDay = false, durationFor }) {
   const isDate = type === "date";
-  const kind = isDate ? "date" : "time";
   const id = "eventzoid-picker-" + randomUUID();
   const control = label ? parent.createDiv("eventzoid-picker-labeled") : parent;
   if (label) control.createEl("label", { text: label, attr: { for: id } });

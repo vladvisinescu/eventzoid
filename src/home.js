@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-const { ItemView, Notice, setIcon } = require("obsidian");
+const { ItemView, setIcon } = require("obsidian");
 const { dateKey, startOfDay, addDays, clock } = calendar;
 const VIEW_TYPE = "eventzoid-home";
 const dateFormat = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" });

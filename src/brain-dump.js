@@ -261,8 +261,7 @@ function register(plugin) {
     plugin.dumpModal = new BrainDump(plugin);
     plugin.dumpModal.open();
   };
-  plugin.addCommand({ id: "brain-dump", name: "Brain dump", hotkeys: [{ modifiers: ["Mod", "Shift"], key: "B" }],
-    callback: plugin.openBrainDump });
+  plugin.addCommand({ id: "brain-dump", name: "Brain dump", callback: plugin.openBrainDump });
 }
 
 module.exports = { register, parseDump, limitIndent, changeIndent, backspaceIndent, alignPaste, insertIndentedLine, capture };

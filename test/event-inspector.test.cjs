@@ -703,7 +703,7 @@ async function projectsFixture(data = {}) {
   const { plugin } = fixture();
   plugin.app.vault = { on() {}, getMarkdownFiles: () => [] };
   plugin.app.metadataCache = { on() {} };
-  plugin.loadData = async () => structuredClone(data);
+  plugin.loadData = async () => structuredClone(plugin.saved ?? data);
   plugin.saveData = async state => { plugin.saved = structuredClone(state); };
   await plugin.onload();
   return plugin;
@@ -1220,4 +1220,46 @@ test("quick entry previews and saves dates, tags and contacts inside a project w
   await composer.save(calendarId);
   assert.equal(saved.length, 2);
   assert.match(composer.status.textContent, /task name/);
+});
+
+test("desktop saves preserve synced changes and reject stale edits on both devices", async () => {
+  const data = { projects: [{ id: "map", title: "Map" }], futureSetting: 42 };
+  const desktop = await projectsFixture(data);
+  const phone = await projectsFixture(data);
+  for (const plugin of [desktop, phone]) {
+    plugin.loadData = async () => structuredClone(data);
+    plugin.saveData = async state => Object.assign(data, structuredClone(state));
+  }
+  phone.mobile = true;
+  const stale = desktop.projects.find("map");
+  await phone.contacts.save(null, { title: "Ona" });
+  await phone.projects.save(phone.projects.find("map"), { ...stale, title: "Platform 42" });
+  data.savedWorkspaces = [{ id: "workspace", name: "Desktop", layout: { main: {} } }];
+  await desktop.saveAssistModel("settings");
+  assert.equal(data.contacts[0].title, "Ona");
+  assert.equal(data.savedWorkspaces[0].name, "Desktop");
+  assert.equal(data.futureSetting, 42);
+  assert.equal(desktop.projects.find("map").title, "Platform 42");
+  await assert.rejects(desktop.projects.remove(stale), /changed/);
+  const original = phone.contacts.records[0];
+  await desktop.contacts.save(desktop.contacts.records[0], { title: "Ona Vellut" });
+  await assert.rejects(phone.contacts.remove(original), /changed/);
+  await phone.onExternalSettingsChange();
+  assert.equal(phone.contacts.records[0].title, "Ona Vellut");
+});
+
+test("disconnecting Google or losing an event clears the open details", async () => {
+  const { plugin, week } = fixture();
+  plugin.notesFor = () => [];
+  plugin.weekViews = () => [week.view];
+  plugin.dayViews = plugin.homeViews = () => [];
+  plugin.reloadGoogle = async () => {};
+  await plugin.showEventNotes(event, date, week);
+  const panel = week.view.eventInspector;
+  await plugin.clearGoogle();
+  assert.equal(panel.event, null);
+  assert.equal(panel.panel.hidden, true);
+  await plugin.showEventNotes(event, date, week);
+  panel.refreshGoogleEvent([]);
+  assert.equal(panel.event, null);
 });
