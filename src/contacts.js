@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 const { setIcon } = require("obsidian");
 const { randomUUID } = typeof identifiers === "undefined" ? require("node:crypto") : identifiers;
-const { Directory, DirectoryView, action, colorPicker, projectColor, applyProjectColor, webUrl, webLink } = projects;
+const { Directory, DirectoryView, action, colorPicker, projectColor, applyProjectColor, webUrl, webLink, linkField } = projects;
 
 const kinds = [
   { id: "person", label: "Person", icon: "user" },
@@ -163,6 +163,7 @@ class ContactsView extends DirectoryView {
         type: "url", placeholder: "https://…", "aria-label": "Additional link", autocomplete: "off",
       } });
       input.value = value;
+      linkField(input);
       action(row, "Remove link", () => {
         const next = row.nextElementSibling.querySelector("input") ?? add;
         row.remove();
@@ -189,10 +190,11 @@ class ContactsView extends DirectoryView {
     const description = field("Notes", "description", { rows: "3" });
     const phone = field("Phone", "phone", { type: "tel", autocomplete: "off" });
     const email = field("Email", "email", { type: "email", autocomplete: "off" });
-    const website = field("Website", "website", { type: "url", placeholder: "https://…" });
+    const website = linkField(field("Website", "website", { type: "url", placeholder: "https://…" }));
     const instagram = field("Instagram", "instagram", {
       type: "text", placeholder: "@username or profile link", autocapitalize: "none", spellcheck: "false",
     });
+    instagram.parentElement.dataset.projectSite = "instagram";
     const links = this.linkFields(form, contact?.links);
     colorPicker(form, contact?.color ?? "");
     return {

@@ -94,21 +94,25 @@ function projectButton(parent, project, open) {
   button.createSpan({ cls: "eventzoid-project-pie", attr: { "aria-hidden": "true", "data-project": project.id } });
 }
 
-const projectSites = [
+const linkSites = [
   ["linear.app", "linear"], ["atlassian.net", "jira"], ["jira.com", "jira"],
   ["todoist.com", "todoist"], ["github.com", "github"], ["gitlab.com", "gitlab"],
+  ["instagram.com", "instagram"], ["linkedin.com", "linkedin"], ["lnkd.in", "linkedin"],
+  ["facebook.com", "facebook"], ["fb.me", "facebook"], ["x.com", "x"], ["twitter.com", "x"],
+  ["youtube.com", "youtube"], ["youtu.be", "youtube"], ["tiktok.com", "tiktok"],
+  ["bsky.app", "bluesky"], ["threads.net", "threads"], ["threads.com", "threads"],
+  ["whatsapp.com", "whatsapp"], ["wa.me", "whatsapp"], ["t.me", "telegram"], ["telegram.me", "telegram"],
 ];
 
-function projectSite(link) {
+function linkSite(link) {
   if (!link) return "";
   const host = new URL(link).hostname;
-  return projectSites.find(([domain]) => host === domain || host.endsWith("." + domain))?.[1] ?? "";
+  return linkSites.find(([domain]) => host === domain || host.endsWith("." + domain))?.[1] ?? "";
 }
 
-function projectLinkField(field, label, key) {
-  const input = field(label, key, { type: "url", placeholder: "https://…" });
+function linkField(input) {
   const update = () => {
-    const site = projectSite(savedUrl(input.value));
+    const site = linkSite(savedUrl(input.value));
     if (site) input.parentElement.dataset.projectSite = site;
     else delete input.parentElement.dataset.projectSite;
   };
@@ -117,7 +121,7 @@ function projectLinkField(field, label, key) {
   return input;
 }
 
-function webLink(parent, record, link, label, text, site) {
+function webLink(parent, record, link, label, text, site = linkSite(link)) {
   if (!link) return;
   const url = new URL(link);
   const a = parent.createEl("a", { cls: "eventzoid-project-link", attr: {
@@ -137,8 +141,8 @@ function webLink(parent, record, link, label, text, site) {
 }
 
 function projectLinks(parent, project, detail = false) {
-  const tasks = projectSite(project.tracker);
-  const git = projectSite(project.gitLink);
+  const tasks = linkSite(project.tracker);
+  const git = linkSite(project.gitLink);
   webLink(parent, project, project.tracker, "tasks", detail ? "Tasks" : undefined, tasks);
   if (detail || !project.tracker || (git && git !== tasks)) {
     webLink(parent, project, project.gitLink, "Git repository", detail ? "Git" : undefined, git);
@@ -579,8 +583,8 @@ class ProjectsView extends DirectoryView {
     const title = field("Title", "title", { type: "text", required: "", autocomplete: "off" });
     colorPicker(form, project?.color ?? "");
     const description = field("Description", "description", { rows: "4" });
-    const tracker = projectLinkField(field, "Tasks links", "tracker");
-    const gitLink = projectLinkField(field, "Git link", "gitLink");
+    const tracker = linkField(field("Tasks links", "tracker", { type: "url", placeholder: "https://…" }));
+    const gitLink = linkField(field("Git link", "gitLink", { type: "url", placeholder: "https://…" }));
     const calendarChoice = form.createEl("label", { text: "Default task calendar" }).createEl("select", { cls: "dropdown" });
     calendarChoice.createEl("option", { text: "No preference", attr: { value: "" } });
     const calendars = this.plugin.taskStore.calendars;
@@ -620,5 +624,5 @@ class ProjectsView extends DirectoryView {
 
 module.exports = {
   Projects, ProjectsView, VIEW_TYPE, readProjects, stateOf,
-  Directory, DirectoryView, action, colorPicker, projectColor, applyProjectColor, webUrl, webLink,
+  Directory, DirectoryView, action, colorPicker, projectColor, applyProjectColor, webUrl, webLink, linkField,
 };

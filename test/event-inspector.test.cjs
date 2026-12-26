@@ -1170,6 +1170,29 @@ test("contacts keep their type, details and identity through queued writes, edit
   assert.equal(restored.saved.contacts.length, 1);
 });
 
+test("people and businesses show local icons for website, Instagram and extra links", async () => {
+  const links = [
+    ["https://www.linkedin.com/in/mira", "linkedin"], ["https://m.facebook.com/studio", "facebook"],
+    ["https://youtu.be/clip", "youtube"], ["https://twitter.com/studio", "x"],
+    ["https://www.instagram.com/studio/", "instagram"], ["https://bsky.app/profile/studio.test", "bluesky"],
+    ["https://linkedin.com.example.org/in/mira", undefined], ["https://example.org/instagram.com", undefined],
+  ];
+  const contacts = ["person", "business"].map(kind => ({
+    id: kind, title: "Mira", kind, website: "https://github.com/mira", instagram: "@mira",
+    links: links.map(([href]) => href),
+  }));
+  const plugin = await projectsFixture({ contacts });
+  const view = plugin.views.get("eventzoid-contacts")({});
+  for (const contact of plugin.contacts.records) {
+    view.scroller = new Element();
+    view.renderHeader(contact);
+    for (const [href, site] of [[contact.website, "github"], ["https://www.instagram.com/mira/", "instagram"], ...links]) {
+      const anchor = find(view.scroller, el => el.attributes?.href === href);
+      assert.equal(anchor.lastElementChild.dataset.projectSite, site, href);
+    }
+  }
+});
+
 test("contact tasks retain their own project and survive contact deletion", async () => {
   const plugin = await projectsFixture({
     contacts: [{ id: "c", title: "Shop", kind: "business" }, { id: "a", title: "Ada" }],

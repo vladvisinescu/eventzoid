@@ -204,6 +204,7 @@ Run **EventZoid: Open Contacts** or click the contact card on the ribbon. Choose
 
 - Enter an **Instagram** username, @handle or profile link. EventZoid saves just the username. Click the @handle in contact details to open the profile.
 - Use **Add link** for each additional web address on a person or business. Use the × beside a link to remove it. Blank rows are skipped when you save.
+- Website and extra links show local icons for recognised sites, including Instagram, LinkedIn, Facebook and GitHub. Other sites keep the external-link arrow. EventZoid checks the address without contacting the site.
 - Search by name, type, notes, phone, email, website or Instagram handle. Open a name to see its details and tasks from visible calendars. Use the pencil to edit or delete it.
 - Create a task on a contact’s page to link it automatically. After you save your first contact, **Contact** also appears in the task composer and editor. One task can link to both a contact and a project. A recurring task shares its contact across occurrences.
 - Contact details live in the vault’s EventZoid plugin data. Managed tasks store only the contact ID. Deleting a contact leaves its tasks and their project assignments intact.
