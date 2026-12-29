@@ -240,7 +240,7 @@ button.eventzoid-cta {
 }
 
 .eventzoid-weekday,
-.eventzoid-week-habits-label {
+.eventzoid-week-row-label {
   color: var(--eventzoid-muted);
   font-size: 10px;
   letter-spacing: 0.07em;
@@ -324,6 +324,7 @@ button.eventzoid-cta {
   text-align: end;
 }
 
+.eventzoid-week-all-day,
 .eventzoid-week-habits {
   align-items: stretch;
   border-bottom: 1px solid var(--eventzoid-line);
@@ -335,11 +336,21 @@ button.eventzoid-cta {
   padding-block: 0 7px;
 }
 
+.eventzoid-week-all-day {
+  border-bottom: 0;
+  column-gap: 0;
+}
+
+.eventzoid .eventzoid-week-all-day .eventzoid-pill {
+  margin-inline: 1px;
+}
+
+.eventzoid-week-all-day[hidden],
 .eventzoid-week-habits[hidden] {
   display: none;
 }
 
-.eventzoid-week-habits-label {
+.eventzoid-week-row-label {
   align-self: center;
   cursor: default;
   font-size: 9px;
@@ -475,7 +486,7 @@ button.eventzoid-cta {
   position: absolute;
 }
 
-.eventzoid .eventzoid-card.is-past:not(:hover, :focus-visible) {
+.eventzoid .eventzoid-event.is-past:not(:hover, :focus-within) {
   opacity: 0.53;
 }
 

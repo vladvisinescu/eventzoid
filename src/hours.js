@@ -390,10 +390,15 @@ function renderHoursSettings(dialog, plugin, day, initial = "schedule") {
   const [display, schedule, windows, habits] = tabs.map(tab => tab.panel);
   display.createEl("p", { cls: "eventzoid-muted", text: "Display changes save immediately." });
   plugin.renderHabitPlacement(display);
-  const pastRow = display.createEl("label", { cls: "eventzoid-calendar-choice" });
-  const past = pastRow.createEl("input", { attr: { type: "checkbox" } });
-  pastRow.createSpan({ text: "Dim past events" });
-  plugin.bindCalendarPreference(past, "checked", "dimPastWeekEvents");
+  for (const [setting, text] of [
+    ["showWeekAllDayEvents", "Show all-day events in Week and 5 days"],
+    ["dimPastWeekEvents", "Dim past events"],
+  ]) {
+    const row = display.createEl("label", { cls: "eventzoid-calendar-choice" });
+    const checkbox = row.createEl("input", { attr: { type: "checkbox" } });
+    row.createSpan({ text });
+    plugin.bindCalendarPreference(checkbox, "checked", setting);
+  }
   dialogs.footer(display, dialog, "Done");
   renderWorkHours(schedule, dialog, plugin);
   let windowLoad;

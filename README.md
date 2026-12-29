@@ -82,6 +82,8 @@ Each integration is optional. Credentials use Obsidian secret storage. **Disconn
 
 Select **5 days** beside **Today** for a rolling calendar that starts today. **Yesterday** adds a sixth column on the left. The arrows move five days at a time in either layout. Browsing pauses the midnight rollover until you click **Today**. Select **5 days** again to return to the Monday–Sunday week. The view and its range are saved with the workspace.
 
+All-day events from visible Google, local and Zoho calendars appear below the dates by default. Multi-day events appear on each covered date. Click an event for details and notes. To hide this row in both views, uncheck **Calendar settings → Display → Show all-day events in Week and 5 days**.
+
 Use **Calendars** for task calendar visibility, colour and privacy (saved immediately), Google selections (**Apply Google changes**) and Zoho. **Calendar settings** opens Schedule in the calendar and Habits in Day. Display preferences save immediately. Schedule, time windows and individual habits have separate save actions.
 
 ## Connect Google
@@ -93,7 +95,7 @@ Use **Calendars** for task calendar visibility, colour and privacy (saved immedi
 
 ## Reschedule an event
 
-Drag a timed event onto the Week grid or, in a split layout, drag an all-day event from **Day** to a date heading in **Week**. Its preview stays at the destination while you decide. Click **Cancel** or press **Escape** to put it back unchanged. The inspector's **Reschedule** button opens an editable date and time form without dragging.
+Drag a timed event onto the Week grid or drag an all-day event from the header row or **Day** to a date heading in **Week**. Its preview stays at the destination while you decide. Click **Cancel** or press **Escape** to put it back unchanged. The inspector's **Reschedule** button opens an editable date and time form without dragging.
 
 Drag the top or bottom handle on a timed event to adjust just its start or end. The handles appear on hover or keyboard focus; press Enter on one to enter a date and time instead. The calendar snaps gestures to 15-minute increments, and resizing requires at least 15 minutes. A clipped edge of a multi-day event is not a resize handle.
 

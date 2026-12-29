@@ -28,7 +28,7 @@ class Element {
   createSpan(options) { return this.createEl("span", options); }
   get parentElement() { return this.parent; }
   empty() { this.children = []; }
-  toggleClass() {}
+  toggleClass(name, enabled) { this.classList.toggle(name, enabled); }
   setAttribute(name, value) { (this.options.attr ??= {})[name] = value; }
   removeAttribute(name) { if (this.options.attr) delete this.options.attr[name]; }
   addClass(name) { this.classList.add(name); }
@@ -81,6 +81,64 @@ function fixture() {
   plugin.weekViews = () => [week];
   return { plugin, week };
 }
+
+test("Week and five-day headers place all-day events on each visible date and open that day's notes", () => {
+  const { plugin, week } = fixture();
+  plugin.showWeekAllDayEvents = true;
+  const row = week.allDayRow = new Element();
+  const google = calendar.normalizeGoogleEvent({
+    id: "trip", summary: "Trip", start: { date: "2026-12-06" }, end: { date: "2026-12-09" },
+  }, { id: "holidays", backgroundColor: "#4488cc" });
+  const local = calendar.visibleShadows([
+    { id: "book", title: "Book tickets", allDay: true, start: "2026-12-08", end: "2026-12-08" },
+    { id: "weekend", title: "Weekend", allDay: true, start: "2026-12-12", end: "2026-12-14" },
+    { id: "call", title: "Call", start: "2026-12-08T10:00", end: "2026-12-08T11:00" },
+  ], week.week, calendar.addDays(week.week, 7));
+  local[0].taskCalendarId = "personal";
+  week.events = [google, ...local];
+  const render = () => {
+    week.renderAllDayRow(week.routineDays());
+    return row.children.slice(1).map(({ options, style }) => [options.attr["aria-label"], style.gridColumn, style.gridRow]);
+  };
+  const early = [["Trip", "2", "1"], ["Trip", "3", "1"], ["Book tickets", "3", "2"]];
+  assert.deepEqual(render(), [...early, ["Weekend", "7", "1"], ["Weekend", "8", "1"]]);
+  assert.equal(row.hidden, false);
+  assert.equal(row.children[1].style["--eventzoid-event-color"], "#4488cc");
+  assert.equal(row.children[3].classList.contains("is-task-event"), true);
+  week.fiveDay = true;
+  assert.deepEqual(render(), early);
+  const tuesday = row.children[2];
+  let opened;
+  week.openEventSidebar = (...args) => { opened = args; };
+  tuesday.dispatch("click", { currentTarget: tuesday });
+  assert.deepEqual(opened, [google, "2026-12-08", tuesday]);
+  plugin.showWeekAllDayEvents = false;
+  assert.deepEqual(render(), []);
+  assert.equal(row.hidden, true);
+  plugin.showWeekAllDayEvents = true;
+  week.events = local.filter(event => !event.allDay);
+  assert.deepEqual(render(), []);
+  assert.equal(row.hidden, true);
+});
+
+test("Display defaults all-day headers on and persists the choice independently of dimming", async () => {
+  const { plugin, week } = fixture();
+  plugin.mobile = true; // Skip unrelated desktop integration settings in the fixture.
+  const data = { dimPastWeekEvents: false };
+  plugin.applySettings(data);
+  plugin.stateWrites = Promise.resolve();
+  plugin.loadData = async () => ({ ...data });
+  plugin.saveData = async next => Object.assign(data, next);
+  plugin.redraw = () => {};
+  week.openSchedule();
+  const display = week.dialog.children.find(child => child.options === "eventzoid-hours-panels").children[0];
+  const [toggle] = display.children.find(row => row.children[1]?.options.text === "Show all-day events in Week and 5 days").children;
+  assert.equal(toggle.checked, true);
+  toggle.checked = false;
+  await toggle.dispatch("change");
+  assert.deepEqual(data, { dimPastWeekEvents: false, showWeekAllDayEvents: false });
+  assert.equal(plugin.showWeekAllDayEvents, false);
+});
 
 test("Week lists habit slots by scheduled day and time with their check-in status", () => {
   const { plugin, week } = fixture();
@@ -158,8 +216,8 @@ test("Week dims only ended events when dimming is enabled", () => {
   });
   const ended = card();
   const ongoing = card();
-  week.timedEventCards.set(ended, Date.parse("2026-12-11T09:30:00+01:00"));
-  week.timedEventCards.set(ongoing, Date.parse("2026-12-11T10:30:00+01:00"));
+  week.weekEventCards.set(ended, Date.parse("2026-12-11T09:30:00+01:00"));
+  week.weekEventCards.set(ongoing, Date.parse("2026-12-11T10:30:00+01:00"));
   const now = new Date("2026-12-11T09:30:00+01:00");
   plugin.dimPastWeekEvents = false;
   week.updateToday(now);
@@ -450,7 +508,7 @@ test("five-day grid rebuilds date, load and timed rows and uses the visible date
   week.applyRange({ fiveDay: true, showYesterday: true }, today);
   await Promise.resolve();
   assert.deepEqual(requests.map(([source, first, after]) => [source, calendar.dateKey(first), calendar.dateKey(after)]),
-    [["zoho", "2026-03-28", "2026-04-03"], ["google", "2026-03-28", "2026-04-03"]]);
+    [["zoho", "2026-03-28", "2026-04-03"], ["google", "2026-03-27", "2026-04-04"]]);
   assert.deepEqual(routines, week.routineDays());
   assert.equal(week.columns.length, 6);
   assert.equal(week.dateLabels.length, 6);
@@ -537,7 +595,7 @@ test("calendar settings keep display preferences and time windows separate from 
   assert.deepEqual(panels.children.map(panel => panel.hidden), [true, false, true, true]);
   nav.children[1].dispatch("keydown", { key: "ArrowLeft" });
   assert.equal(panels.children[0].hidden, false);
-  assert.equal(panels.children[0].children[2].children[1].options.text, "Dim past events");
+  assert.ok(panels.children[0].children.some(row => row.children[1]?.options.text === "Dim past events"));
   nav.children[2].dispatch("click");
   await Promise.resolve();
   const form = panels.children[2].children[0];

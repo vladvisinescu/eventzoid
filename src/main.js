@@ -4,7 +4,7 @@ const { randomUUID } = typeof identifiers === "undefined" ? require("node:crypto
 
 const {
   DAYS, MINUTES_PER_DAY, readSchedule, visibleTimeRange, minutesOfDay, addDays, mondayOf, sameDay, dateKey,
-  startOfDay, clockMinutes, clock, timeLabel, isoWeek, civilDate, dateAndTime, spanForDay, placeTimed, placeWeekEvents,
+  startOfDay, clockMinutes, clock, timeLabel, isoWeek, civilDate, dateAndTime, spanForDay, placeTimed, placeWeekEvents, placeAllDay,
   readShadowFields, readRepeat, shadowRecord, shadowFields, visibleShadows, latestOverdueTask, googleCalendarDisplay, googleEventResource, normalizeGoogleEvent,
   moveEventToDay, googleEventTimes, resizeTimedEvent, shiftShadowSeries, googleSeriesRule, civilIndex,
 } = calendar;
@@ -85,7 +85,7 @@ class EventZoidView extends ItemView {
     this.showYesterday = false;
     this.browseFrom = null;
     this.events = [];
-    this.timedEventCards = new Map();
+    this.weekEventCards = new Map();
     this.weekRoutines = [];
     this.routineLoadId = 0;
     this.googleGroups = [];
@@ -148,13 +148,14 @@ class EventZoidView extends ItemView {
       cls: "eventzoid-scroll",
       attr: {
         tabindex: "0", role: "region", "aria-labelledby": headingId,
-        "aria-description": "Calendar time grid. Double-click an empty slot to create a task event. Drag a timed event onto the grid or drag an all-day event from Day to a date heading.",
+        "aria-description": "Calendar time grid. Double-click an empty slot to create a task event. Drag a timed event onto the grid or an all-day event to a date heading.",
       },
     });
     const table = this.scroller.createDiv("eventzoid-table");
     const head = table.createDiv("eventzoid-head");
     this.headers = head.createDiv("eventzoid-row eventzoid-header");
     this.headers.createDiv("eventzoid-corner");
+    this.allDayRow = head.createDiv("eventzoid-row eventzoid-week-all-day");
     this.loadRow = head.createDiv("eventzoid-row eventzoid-load-row");
     this.loadRow.createSpan({ text: "Planned" });
     this.habitRow = head.createDiv("eventzoid-row eventzoid-week-habits");
@@ -372,8 +373,9 @@ class EventZoidView extends ItemView {
       return;
     }
     try {
-      const first = startOfDay(this.week);
-      const after = startOfDay(addDays(this.week, this.dayCount));
+      // Google bounds all-day events in the calendar's time zone. Render only the visible dates.
+      const first = startOfDay(addDays(this.week, -1));
+      const after = startOfDay(addDays(this.week, this.dayCount + 1));
       const calendars = await google.listCalendars();
       if (id !== this.fetchId) return;
       this.googleCalendars = calendars;
@@ -507,7 +509,7 @@ class EventZoidView extends ItemView {
   updateToday(today = new Date()) {
     const time = today.getTime();
     const dimPast = this.plugin.dimPastWeekEvents === true;
-    for (const [card, endMs] of this.timedEventCards) card.toggleClass("is-past", dimPast && endMs <= time);
+    for (const [card, endMs] of this.weekEventCards) card.toggleClass("is-past", dimPast && endMs <= time);
     const { from, to } = this.timeRange;
     const minute = clockMinutes(today);
     const inRange = minute >= from && minute < to;
@@ -541,7 +543,7 @@ class EventZoidView extends ItemView {
   render() {
     this.clearDropSlotPreview();
     this.eventLinks?.resetCards();
-    this.timedEventCards.clear();
+    this.weekEventCards.clear();
     const showPrivate = String(Boolean(this.plugin.showPrivateTaskCalendars));
     if (this.privateCalendarsButton?.getAttribute("aria-pressed") !== showPrivate) {
       this.privateCalendarsButton?.setAttribute("aria-pressed", showPrivate);
@@ -550,11 +552,10 @@ class EventZoidView extends ItemView {
     const dates = this.visibleDates();
     const first = dates[0];
     const last = dates.at(-1);
-    const period = first.getMonth() === last.getMonth()
+    const range = this.fiveDay && first.getFullYear() === last.getFullYear() ? dateFormat : mediumDateFormat;
+    this.heading.setText(!this.fiveDay && first.getMonth() === last.getMonth()
       ? monthFormat.format(first) + " " + first.getFullYear()
-      : dateFormat.formatRange(first, last) + " " + last.getFullYear();
-    const range = first.getFullYear() === last.getFullYear() ? dateFormat : mediumDateFormat;
-    this.heading.setText(this.fiveDay ? range.formatRange(first, last) : period);
+      : range.formatRange(first, last));
     this.weekLabel.setText(this.fiveDay ? "" : "Week " + isoWeek(first));
     this.modeToggle.setAttribute("aria-pressed", String(this.fiveDay));
     this.yesterdayToggle.hidden = !this.fiveDay;
@@ -570,9 +571,11 @@ class EventZoidView extends ItemView {
     const start = startOfDay(first).getTime();
     const end = startOfDay(addDays(last, 1)).getTime();
     const googleEvents = this.plugin.visibleGoogleEvents(this.googleGroups);
-    this.events = this.plugin.previewEvents([...googleEvents, ...(this.zohoEvents ?? []), ...this.plugin.visibleLocalEvents(first, addDays(last, 1))], false)
+    const visible = [...googleEvents, ...(this.zohoEvents ?? []), ...this.plugin.visibleLocalEvents(first, addDays(last, 1))];
+    this.events = this.plugin.previewEvents(visible, this.plugin.showWeekAllDayEvents)
       .filter((event) => event.startMs < end && event.endMs > start)
       .sort((a, b) => a.startMs - b.startMs || a.title.localeCompare(b.title));
+    this.renderAllDayRow(days);
     this.renderHabitRow();
 
     this.updateSchedule();
@@ -598,7 +601,7 @@ class EventZoidView extends ItemView {
       const forecast = this.forecast.get(days[index]);
       if (forecast) this.renderWeatherButton(header, date, forecast);
       const pending = this.plugin.reschedulePreview;
-      if (pending?.next.allDay && pending.dropDay === days[index]) {
+      if (!this.plugin.showWeekAllDayEvents && pending?.next.allDay && pending.dropDay === days[index]) {
         header.createSpan({ cls: "eventzoid-pending-day", text: pending.next.title, attr: { "aria-hidden": "true" } });
       }
       timed.empty();
@@ -612,7 +615,7 @@ class EventZoidView extends ItemView {
       for (const { event, start, end, lane, lanes, left, width, labelOverlapped } of placeWeekEvents(spans, minuteHeight)) {
         let card = this.plugin.eventCard(eventLayer, event, days[index], (click) => this.openEventSidebar(event, days[index], click.currentTarget),
           (end - start) * minuteHeight, { start, end, minuteHeight, from, to, parent: this.contentEl });
-        if (!event.isReschedulePreview) this.timedEventCards.set(card.querySelector(".eventzoid-event") ?? card, event.endMs);
+        if (!event.isReschedulePreview) this.weekEventCards.set(card.querySelector(".eventzoid-event") ?? card, event.endMs);
         if (this.eventLinks) card = this.eventLinks.addCard(event, days[index], card);
         card.style.top = ((start - from) * 100 / duration) + "%";
         card.style.height = ((end - start) * 100 / duration) + "%";
@@ -688,6 +691,25 @@ class EventZoidView extends ItemView {
     dialog.showModal();
   }
 
+  renderAllDayRow(days) {
+    const row = this.allDayRow;
+    row.empty();
+    const spans = this.plugin.showWeekAllDayEvents ? placeAllDay(this.events, days) : [];
+    row.hidden = !spans.length;
+    if (row.hidden) return;
+    row.createSpan({ cls: "eventzoid-week-row-label", text: "All-day" });
+    for (const { event, first, after, lane } of spans) {
+      // Keep a multi-day event on one line, with the right date for notes and drag offsets.
+      for (let index = first; index < after; index++) {
+        const day = days[index];
+        const card = this.plugin.eventCard(row, event, day, (click) => this.openEventSidebar(event, day, click.currentTarget));
+        card.style.gridColumn = String(index + 2);
+        card.style.gridRow = String(lane + 1);
+        if (!event.isReschedulePreview) this.weekEventCards.set(card, event.endMs);
+      }
+    }
+  }
+
   renderHabitRow() {
     const row = this.habitRow;
     row.empty();
@@ -696,7 +718,7 @@ class EventZoidView extends ItemView {
       : this.weekRoutines;
     row.hidden = this.plugin.weekHabitPlacement === "hidden" || !entriesByDay.some((entries) => entries.length);
     if (row.hidden) return;
-    row.createSpan({ cls: "eventzoid-week-habits-label", text: "Habits" });
+    row.createSpan({ cls: "eventzoid-week-row-label", text: "Habits" });
     for (const [index, routines] of entriesByDay.entries()) {
       const entries = [...routines].sort((a, b) => routineMinute(a) - routineMinute(b));
       for (const [position, entry] of entries.entries()) {
@@ -3053,6 +3075,7 @@ module.exports = class EventZoidPlugin extends Plugin {
     const placement = data.showRoutines === false ? "hidden" : data.weekHabitPlacement;
     this.weekHabitPlacement = WEEK_HABIT_PLACEMENTS.some(([mode]) => mode === placement) ? placement : "header";
     this.dimPastWeekEvents = data.dimPastWeekEvents !== false;
+    this.showWeekAllDayEvents = data.showWeekAllDayEvents !== false;
     this.shadows = Array.isArray(data.shadows) ? data.shadows : [];
     this.taskVisibility = Object.fromEntries(Object.entries(data.taskVisibility ?? {})
       .filter(([, visible]) => typeof visible === "boolean"));
