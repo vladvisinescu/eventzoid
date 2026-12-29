@@ -26,6 +26,11 @@ body {
   }
 }
 
+/* Week and 5 days share a tab title and their own navigation toolbar. */
+.workspace-leaf-content[data-type="eventzoid-week"] > .view-header {
+  display: none;
+}
+
 .workspace-leaf-content[data-type="eventzoid-week"] .view-content.eventzoid {
   --eventzoid-bg: var(--background-primary);
   --eventzoid-surface: var(--background-secondary);
