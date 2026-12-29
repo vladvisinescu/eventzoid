@@ -25,8 +25,8 @@ const bundle = read("main.js");
 assert.ok(bundle === require("./build.cjs"), "Stale main.js. Run pnpm build again.");
 assert.ok(bundle.includes("https://github.com/vladvisinescu/eventzoid/tree/" + version));
 assert.match(bundle, /Third-party notices[\s\S]*@noble\/hashes@[\s\S]*uuid@/);
-assert.doesNotMatch(bundle, /@markmap\/|CodexStatus|registerCodexSessions|codex:\/\/threads|Nocilla/);
-assert.doesNotMatch(read("styles.css"), /eventzoid-codex-/);
+assert.doesNotMatch(bundle, /@markmap\/|CodexStatus|registerCodexSessions|codex:\/\/threads|Nocilla|opentodo\.json|LlamaClient|eventzoid-assist-/);
+assert.doesNotMatch(read("styles.css"), /eventzoid-(?:codex|assist)-/);
 
 // Evaluate the packaged code, including its import guards, without a real vault.
 const script = new vm.Script(bundle, { filename: "main.js" });
@@ -43,7 +43,7 @@ for (const isMobile of [false, true]) {
       if (name === "obsidian") return obsidian;
       assert.ok(!isMobile, "Mobile attempted to load " + name);
       if (name === "electron") return { shell: {} };
-      assert.ok(["node:crypto", "node:http", "node:child_process"].includes(name), "Unexpected import " + name);
+      assert.ok(["node:crypto", "node:http"].includes(name), "Unexpected import " + name);
       return require(name);
     },
   });

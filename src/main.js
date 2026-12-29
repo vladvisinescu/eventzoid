@@ -18,7 +18,6 @@ const { InboxView, INBOX_VIEW_TYPE } = inbox;
 const { dropdown, renderHoursSettings } = hours;
 const { createPickerField } = pickers;
 const { RoutineStore, routineMinute, windowHours } = habits;
-const { ASSIST_FIELDS, LlamaClient, readAssistSettings, readWeekNotes } = assist ?? {};
 
 const VIEW_TYPE = "eventzoid-week";
 const LEGACY_NOTES_VIEW_TYPE = "eventzoid-day-notes";
@@ -31,7 +30,7 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "
 const eventTabDateFormat = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" });
 const fullDayFormat = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" });
 const monthFormat = new Intl.DateTimeFormat(undefined, { month: "long" });
-const assistDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const mediumDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 const displayZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 function eventWhen(event) {
@@ -138,7 +137,6 @@ class EventZoidView extends ItemView {
     calendars.createSpan({ cls: "eventzoid-calendars-label", text: "Calendars" });
     this.accountButton = this.iconButton(actions, "Google Calendar", "cloud", () => this.openAccount());
     this.searchButton = this.iconButton(actions, "Find an event this week", "search", () => this.openSearch());
-    this.addAssist(actions);
     this.privateCalendarsButton = this.iconButton(actions, "Show private calendars", "eye-off", () => {
       this.plugin.showPrivateTaskCalendars = !this.plugin.showPrivateTaskCalendars;
       this.plugin.redraw();
@@ -186,7 +184,6 @@ class EventZoidView extends ItemView {
     this.gridObserver = new win.ResizeObserver(() => {
       if (this.body.clientHeight !== this.renderedBodyHeight) this.render();
       else this.eventLinks?.draw();
-      if (this.assistPopover?.matches(":popover-open")) this.positionAssist();
     });
     this.gridObserver.observe(this.body);
     this.minuteTimer = win.setInterval(() => this.tick(), 30000);
@@ -238,9 +235,6 @@ class EventZoidView extends ItemView {
     this.eventLinks?.dispose();
     this.eventLinks = null;
     this.dialog?.close();
-    this.assistLoad?.abort();
-    this.assistSummary?.abort();
-    this.assistPopover?.remove();
     this.fetchId++;
     this.zohoRequest = null;
     this.routineLoadId++;
@@ -559,7 +553,7 @@ class EventZoidView extends ItemView {
     const period = first.getMonth() === last.getMonth()
       ? monthFormat.format(first) + " " + first.getFullYear()
       : dateFormat.formatRange(first, last) + " " + last.getFullYear();
-    const range = first.getFullYear() === last.getFullYear() ? dateFormat : assistDateFormat;
+    const range = first.getFullYear() === last.getFullYear() ? dateFormat : mediumDateFormat;
     this.heading.setText(this.fiveDay ? range.formatRange(first, last) : period);
     this.weekLabel.setText(this.fiveDay ? "" : "Week " + isoWeek(first));
     this.modeToggle.setAttribute("aria-pressed", String(this.fiveDay));
@@ -571,7 +565,6 @@ class EventZoidView extends ItemView {
     }
     this.searchButton.title = this.fiveDay ? "Find an event in view" : "Find an event this week";
     this.searchButton.setAttribute("aria-label", this.searchButton.title);
-    this.summaryButton.setText(this.fiveDay ? "Sum range" : "Sum week");
 
     const days = dates.map(dateKey);
     const start = startOfDay(first).getTime();
@@ -654,168 +647,6 @@ class EventZoidView extends ItemView {
       if (this.dialog === dialog) this.dialog = null;
     });
     return dialog;
-  }
-
-  addAssist(actions) {
-    const id = "eventzoid-assist-" + randomUUID();
-    this.assistButton = actions.createEl("button", { text: "Assist", attr: { type: "button", popovertarget: id } });
-    const popover = this.contentEl.createDiv({
-      cls: "eventzoid-assist-popover", attr: { id, popover: "auto", role: "dialog", "aria-label": "Assist" },
-    });
-    this.assistPopover = popover;
-    this.registerDomEvent(popover.ownerDocument.defaultView, "keydown", (event) => {
-      if (event.key !== "Escape" || !popover.matches(":popover-open")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      popover.hidePopover();
-      this.assistButton.focus();
-    }, { capture: true });
-    const modelField = popover.createDiv("eventzoid-assist-model");
-    const modelId = id + "-model";
-    const modelHeading = modelField.createDiv("eventzoid-assist-model-heading");
-    modelHeading.createEl("label", { text: "Local model", attr: { for: modelId } });
-    const modelRow = modelField.createDiv("eventzoid-assist-model-row");
-    const picker = modelRow.createEl("select", { attr: { id: modelId } });
-    const settings = this.iconButton(modelHeading, "Model settings", "settings-2", () => {
-      if (!picker.value) return;
-      popover.hidePopover();
-      this.openAssistSettings(picker.value);
-    });
-    const refresh = this.iconButton(modelRow, "Refresh model list", "refresh-cw", () => loadModels(picker.value));
-    const status = popover.createEl("p", { cls: "eventzoid-muted", attr: { role: "status" } });
-    const buttons = popover.createDiv("eventzoid-assist-actions");
-    const summarize = this.summaryButton = buttons.createEl("button", { text: "Sum week", cls: "eventzoid-cta", attr: { type: "button" } });
-    for (const text of ["Action 2", "Action 3"]) {
-      buttons.createEl("button", { text, attr: { type: "button", title: "Coming soon" } }).disabled = true;
-    }
-    summarize.addEventListener("click", () => {
-      if (!picker.value) return;
-      popover.hidePopover();
-      this.openWeekSummary(picker.value);
-    });
-    picker.addEventListener("change", () => {
-      this.plugin.saveAssistModel(picker.value).catch(() => new Notice("Could not remember your Assist model."));
-    });
-    const loadModels = async (selectedModel = this.plugin.assistModel) => {
-      this.assistLoad?.abort();
-      const controller = new AbortController();
-      this.assistLoad = controller;
-      picker.disabled = refresh.disabled = summarize.disabled = settings.disabled = true;
-      status.setText("Finding local models…");
-      try {
-        const models = await this.plugin.llama.listModels(controller.signal);
-        if (controller.signal.aborted) return;
-        picker.empty();
-        if (!models.length) { status.setText("Llama.app has no models available."); return; }
-        for (const model of models) picker.createEl("option", { text: model, value: model });
-        if (models.includes(selectedModel)) picker.value = selectedModel;
-        status.empty();
-        picker.disabled = summarize.disabled = settings.disabled = false;
-      } catch (error) {
-        if (!controller.signal.aborted) status.setText(error.message || "Could not reach Llama.app.");
-      } finally {
-        if (!controller.signal.aborted) refresh.disabled = false;
-      }
-    };
-    popover.addEventListener("toggle", ({ newState }) => {
-      if (newState === "open") {
-        this.positionAssist();
-        loadModels();
-      } else {
-        this.assistLoad?.abort();
-      }
-    });
-  }
-
-  openAssistSettings(model) {
-    const dialog = this.openDialog("Model settings");
-    dialog.createEl("p", { cls: "eventzoid-assist-model-name eventzoid-muted", text: model });
-    const form = dialog.createEl("form", { cls: "eventzoid-assist-settings" });
-    const current = this.plugin.assistSettingsFor(model);
-    const fields = form.createDiv("eventzoid-assist-number-fields");
-    const inputs = ASSIST_FIELDS.map(({ key, label, min, max, step }) => {
-      const field = fields.createEl("label", { text: label });
-      return field.createEl("input", { attr: { type: "number", min, max, step, required: "", value: current[key] } });
-    });
-    const thinking = form.createEl("label", { cls: "eventzoid-assist-thinking" });
-    const reasoning = thinking.createEl("input", { attr: { type: "checkbox" } });
-    reasoning.checked = current.reasoning;
-    thinking.createSpan({ text: "Enable reasoning when supported" });
-    if (/^qwen\/qwen2\.5-coder-3b-instruct-gguf:q4_k_m$/i.test(model)) {
-      const preset = form.createDiv("eventzoid-assist-preset");
-      preset.createEl("strong", { text: "Qwen research preset" });
-      preset.createEl("p", { text: "8,192 context tokens and one request slot. Add the preset to ~/.config/llama/models.user.ini and restart Llama.app to apply it." });
-      const copy = preset.createEl("button", { text: "Copy Llama preset", attr: { type: "button" } });
-      copy.addEventListener("click", async () => {
-        try {
-          await dialog.ownerDocument.defaultView.navigator.clipboard.writeText(
-            "[" + model + "]\nctx-size = 8192\nparallel = 1\n",
-          );
-          new Notice("Qwen preset copied.");
-        } catch {
-          new Notice("Could not copy the Qwen preset.");
-        }
-      });
-    }
-    const save = dialogs.submit(form, dialog, "Save model settings");
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      save.disabled = true;
-      const values = Object.fromEntries(ASSIST_FIELDS.map(({ key }, i) => [key, inputs[i].valueAsNumber]));
-      try {
-        await this.plugin.saveAssistSettings(model, { ...values, reasoning: reasoning.checked });
-        dialog.close();
-        new Notice("Model settings saved.");
-      } catch {
-        save.disabled = false;
-        new Notice("Could not save model settings.");
-      }
-    });
-    dialog.showModal();
-  }
-
-  positionAssist() {
-    const { assistButton, assistPopover } = this;
-    const anchor = assistButton.getBoundingClientRect();
-    const pane = this.contentEl.getBoundingClientRect();
-    assistPopover.style.maxWidth = Math.max(0, pane.width - 16) + "px";
-    const width = assistPopover.getBoundingClientRect().width;
-    assistPopover.style.left = Math.max(pane.left + 8, Math.min(anchor.right - width, pane.right - width - 8)) + "px";
-    assistPopover.style.top = anchor.bottom + 5 + "px";
-  }
-
-  async openWeekSummary(model) {
-    this.assistSummary?.abort();
-    const controller = new AbortController();
-    this.assistSummary = controller;
-    const first = startOfDay(this.week);
-    const after = startOfDay(addDays(this.week, this.dayCount));
-    const range = assistDateFormat.formatRange(first, addDays(this.week, this.dayCount - 1));
-    const dialog = this.openDialog(this.fiveDay ? "Range summary" : "Week summary");
-    dialog.addClass("eventzoid-summary-dialog");
-    dialog.createEl("p", { cls: "eventzoid-muted", text: range });
-    const status = dialog.createEl("p", { text: "Reading notes…", attr: { role: "status" } });
-    const output = dialog.createEl("pre", { cls: "eventzoid-summary-text" });
-    output.hidden = true;
-    dialogs.footer(dialog, dialog, "Close");
-    dialog.addEventListener("close", () => controller.abort());
-    dialog.showModal();
-    try {
-      if (model !== this.plugin.assistModel) await this.plugin.saveAssistModel(model);
-      const notes = await readWeekNotes(this.app.vault, first.getTime(), after.getTime(), controller.signal);
-      if (!notes.length) { status.setText("No written notes were created in this range."); return; }
-      status.setText("Summarizing " + notes.length + (notes.length === 1 ? " note…" : " notes…"));
-      const summary = await this.plugin.llama.summarizeWeek(model, notes, range, controller.signal,
-        (message) => status.setText(message), this.plugin.assistSettingsFor(model));
-      if (controller.signal.aborted) return;
-      status.setText("Based on " + notes.length + (notes.length === 1 ? " note" : " notes"));
-      output.setText(summary);
-      output.hidden = false;
-    } catch (error) {
-      if (!controller.signal.aborted) status.setText(error.message || "Could not summarize these dates.");
-    } finally {
-      if (this.assistSummary === controller) this.assistSummary = null;
-    }
   }
 
   openSearch() {
@@ -2359,10 +2190,7 @@ module.exports = class EventZoidPlugin extends Plugin {
     this.applySettings(data);
     this.showPrivateTaskCalendars = false;
     this.stateWrites = Promise.resolve();
-    if (!this.mobile) {
-      this.weather = new Weather();
-      this.llama = new LlamaClient();
-    }
+    if (!this.mobile) this.weather = new Weather();
     this.notes = new Map();
     this.noteEditors = new WeakMap();
     if (!this.mobile) this.google = new GoogleCalendar(this.app.secretStorage);
@@ -2396,7 +2224,7 @@ module.exports = class EventZoidPlugin extends Plugin {
       this.addRibbonIcon("inbox", "Open EventZoid Inbox", () => this.openInbox());
       this.addRibbonIcon("calendar-1", "Open EventZoid Day", () => this.openDay());
     } else {
-      await this.registerDesktop(data);
+      this.registerDesktop(data);
     }
 
     this.app.workspace.onLayoutReady(() => {
@@ -2478,7 +2306,7 @@ module.exports = class EventZoidPlugin extends Plugin {
     this.registerView(INBOX_VIEW_TYPE, (leaf) => new InboxView(leaf, this));
   }
 
-  async registerDesktop(data) {
+  registerDesktop(data) {
     this.registerView(VIEW_TYPE, (leaf) => new EventZoidView(leaf, this));
     this.registerView(SCRATCH_VIEW_TYPE, (leaf) => new ScratchView(leaf, this));
     this.registerTaskViews();
@@ -2486,7 +2314,7 @@ module.exports = class EventZoidPlugin extends Plugin {
     this.contacts = new contacts.Contacts(this, data.contacts);
     brainDump.register(this);
     home.register(this);
-    await integrations.register(this);
+    integrations.register(this);
     this.addCommand({ id: "open", name: "Open week view", callback: () => this.openWeek() });
     this.addCommand({ id: "scratch", name: "Open Memo", callback: () => this.openMode(SCRATCH_VIEW_TYPE) });
     this.addCommand({ id: "scratch-new", name: "New memo", callback: () => this.openNewScratchNote() });
@@ -3232,9 +3060,6 @@ module.exports = class EventZoidPlugin extends Plugin {
       .filter(([, visible]) => typeof visible === "boolean"));
     if (!this.mobile) {
       this.weatherLocation = readWeatherLocation(data.weatherLocation);
-      this.assistModel = typeof data.assistModel === "string" ? data.assistModel : "";
-      this.assistSettings = Object.fromEntries(Object.entries(data.assistSettings ?? {})
-        .filter(([, settings]) => settings && typeof settings === "object"));
       this.savedWorkspaces = workspaces.readWorkspaces(data.savedWorkspaces);
     }
     this.projects?.reload?.(data);
@@ -3270,20 +3095,6 @@ module.exports = class EventZoidPlugin extends Plugin {
 
   saveGoogleVisibility(changes) {
     return this.queueSave((state) => { state.googleVisibility = { ...state.googleVisibility, ...changes }; });
-  }
-
-  saveAssistModel(model) {
-    return this.queueSave((state) => { state.assistModel = model; });
-  }
-
-  assistSettingsFor(model) {
-    return readAssistSettings(Object.hasOwn(this.assistSettings, model) ? this.assistSettings[model] : undefined);
-  }
-
-  saveAssistSettings(model, settings) {
-    return this.queueSave((state) => {
-      state.assistSettings = { ...state.assistSettings, [model]: readAssistSettings(settings) };
-    });
   }
 
   async saveWeatherLocation(location) {

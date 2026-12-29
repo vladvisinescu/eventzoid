@@ -31,7 +31,7 @@ test("desktop bundle registers planner and optional commands without connecting 
         requestUrl() { assert.fail("Unexpected network request"); },
       };
       if (name === "electron") return { shell: {} };
-      if (name === "node:http" || name === "node:child_process") return {};
+      if (name === "node:http") return {};
       assert.equal(name, "node:crypto");
       return require(name);
     },
@@ -43,6 +43,6 @@ test("desktop bundle registers planner and optional commands without connecting 
   }
   assert.ok(views.has("eventzoid-week"));
   assert.ok(views.has("eventzoid-day"));
-  assert.ok(plugin.llama);
+  assert.ok(views.has("eventzoid-todoist"));
   plugin.onunload();
 });

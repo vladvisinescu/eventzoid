@@ -67,10 +67,10 @@ function fixture() {
   new Function("require", "module", "calendar", "habits", "pickers", "dialogs",
     fs.readFileSync(path.join(__dirname, "../src/hours.js"), "utf8"))(
     requireMock, hours, calendar, habits, pickers.exports, dialogs.exports);
-  const Week = new Function("require", "module", "calendar", "day", "google", "scratch", "weather", "habits", "assist", "hours", "eventLinksPrototype",
+  const Week = new Function("require", "module", "calendar", "day", "google", "scratch", "weather", "habits", "hours", "eventLinksPrototype",
     "pickers", "inbox", "dialogs",
     code + "\nreturn EventZoidView;")(requireMock, module, calendar, {},
-      { googleCalendarVisible: source => source.selected }, {}, {}, habits, {}, hours.exports,
+      { googleCalendarVisible: source => source.selected }, {}, {}, habits, hours.exports,
       { EventLinksPrototype: class {} }, pickers.exports, {}, dialogs.exports);
   const plugin = new module.exports();
   plugin.notesForCard = () => [];
@@ -208,7 +208,7 @@ test("double-clicking a visible Week slot prefills the creation form at that dat
   plugin.taskStore = { calendars: [{ id: "personal", name: "Personal" }] };
   plugin.schedule = calendar.readSchedule({ visible: { mode: "custom", start: "06:00", end: "24:00" } });
   week.render = () => { week.timeRange = calendar.visibleTimeRange(plugin.schedule); };
-  week.addAssist = week.reloadRoutines = week.reloadGoogle = week.reloadWeather = week.registerEvent = () => {};
+  week.reloadRoutines = week.reloadGoogle = week.reloadWeather = week.registerEvent = () => {};
   week.app = { vault: { on() {} } };
   week.contentEl.ownerDocument = { defaultView: { ResizeObserver: class { observe() {} }, setInterval() {} } };
   await week.onOpen();
@@ -434,7 +434,7 @@ test("five-day grid rebuilds date, load and timed rows and uses the visible date
   const { plugin, week } = fixture();
   plugin.schedule = calendar.readSchedule({});
   plugin.taskStore = { calendars: [{ id: "one", name: "One" }] };
-  week.addAssist = week.registerEvent = week.reloadWeather = week.render = () => {};
+  week.registerEvent = week.reloadWeather = week.render = () => {};
   week.app = { vault: { on() {} } };
   week.contentEl.ownerDocument = { defaultView: { ResizeObserver: class { observe() {} }, setInterval() {} } };
   const requests = [];

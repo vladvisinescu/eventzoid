@@ -37,9 +37,9 @@ const bundle = [
   bundleModule("quick-dates", "quickDates"), bundleModule("quick-entry", "quickEntry"),
   bundleModule("task-options", "taskOptions"), bundleModule("task-composer", "taskComposer"), bundleModule("task-list", "taskList"), bundleModule("day"), bundleModule("inbox"),
   bundleModule("note-tasks", "noteTasks"), bundleModule("task-calendars", "taskCalendars"), desktop("workspaces"), bundleModule("projects"), bundleModule("contacts"),
-  desktop("todoist"), desktop("opentodo"), desktop("zoho"), desktop("integrations"),
+  desktop("todoist"), desktop("zoho"), desktop("integrations"),
   bundleModule("overview"), desktop("brain-dump", "brainDump"), desktop("home"),
-  desktop("assist"), desktop("event-links-prototype", "eventLinksPrototype"),
+  desktop("event-links-prototype", "eventLinksPrototype"),
   `(() => {\n${read("main.js")}\n})();`, notices([mobileIdentifiers]),
 ].join("\n\n");
 module.exports = bundle;

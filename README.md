@@ -8,7 +8,7 @@ EventZoid is a daily planner for Obsidian. Capture tasks in Inbox, schedule them
 
 1. Start with a test vault. Back up existing vault data before testing an upgrade.
 2. Build from source below or, once published, download `main.js`, `manifest.json` and `styles.css` from the same [GitHub release](https://github.com/vladvisinescu/eventzoid/releases).
-3. With EventZoid disabled, place those three files directly in `<vault>/.obsidian/plugins/eventzoid/`. Use your vault’s configuration folder if you changed it. Keep any existing `data.json` and `opentodo.json` when upgrading.
+3. With EventZoid disabled, place those three files directly in `<vault>/.obsidian/plugins/eventzoid/`. Use your vault’s configuration folder if you changed it. Keep your existing `data.json` when upgrading.
 4. Enable **EventZoid** under **Settings → Community plugins**. On desktop run **EventZoid: Open week view** and choose **Calendars → New task calendar**.
 5. Run **EventZoid: Open Inbox and focus quick add**. Enter `Review pull request tomorrow at 9 #work`. Open **EventZoid: Open Day** and select tomorrow to see the task.
 
@@ -27,13 +27,13 @@ pnpm build
 pnpm check:release
 ```
 
-The installable files are in `dist/eventzoid/`. The test suite uses a temporary local HTTP server for Assist. See the [release checklist](docs/release.md) for native testing and distribution.
+The installable files are in `dist/eventzoid/`. See the [release checklist](docs/release.md) for native testing and distribution.
 
 ## Data and privacy
 
 EventZoid has no telemetry. It reads Markdown across your vault to find checkboxes and linked notes. Checking a task from a regular note edits that note. Opening Day can create a journal. The plugin also writes task calendars, notes, habit logs and memos in the vault. Contacts, projects, settings and workspace layouts are in the plugin’s `data.json`. Include that file if you want to sync those records. Your sync service may copy all of these files to other devices.
 
-**Private** hides a calendar in the interface. Its Markdown stays readable, including by Assist. When EventZoid detects damaged task metadata, it skips the damaged tasks and blocks changes to that calendar. Check the named file against a known good copy before editing its metadata. If another device changed an open task, reopen it to see the latest version.
+**Private** hides a calendar in the interface. Its Markdown stays readable. When EventZoid detects damaged task metadata, it skips the damaged tasks and blocks changes to that calendar. Check the named file against a known good copy before editing its metadata. If another device changed an open task, reopen it to see the latest version.
 
 Optional desktop features use the following services. Google, Zoho and Todoist require accounts and use Obsidian secret storage for credentials. Keep credentials, client files and vault data out of issue reports.
 
@@ -42,9 +42,7 @@ Optional desktop features use the following services. Google, Zoho and Todoist r
 | Google Calendar | Opens Google sign-in in your browser and listens temporarily on `127.0.0.1` for the callback. Reads calendars and events. Creating and rescheduling events require separate write access. |
 | Zoho Calendar | Reads calendar lists and events at your selected Zoho data centre. |
 | Todoist | Reads projects and tasks. Checking a task sends a completion request to Todoist. |
-| OpenTodo | Opens your configured HTTPS server in Obsidian Web viewer. |
 | Weather | Sends your city search and the selected location’s forecast coordinates to [Open-Meteo](https://open-meteo.com/). |
-| Assist | Queries a local Llama server over HTTP on `127.0.0.1`. On macOS, runs `/usr/bin/defaults read app.llama.Llama serverPort` to find its port. A summary sends Markdown paths and content from the selected creation dates, including sensitive notes. Use only a local server you trust. |
 
 ## Mobile
 
@@ -56,20 +54,7 @@ Day includes the journal, habits, overdue tasks and scheduled tasks. Opening Day
 - **Projects** lets you search, edit and pin existing projects and work on their tasks. Create and delete projects on desktop.
 - **Contacts** lets you manage people and businesses and work on their tasks.
 
-Mobile uses the same vault files as desktop. Week, Brain Dump, Memo canvases, Assist and external integrations stay on desktop.
-
-## OpenTodo
-
-Enable the **Web viewer** core plugin on desktop. To opt in for a vault, put
-`opentodo.json` beside EventZoid’s installed `main.js` with just the server address,
-for example `{"url":"https://todo.example.com"}`. Reload EventZoid and use the
-globe icon or **EventZoid: Open OpenTodo**. The command returns to the existing
-server tab, preserving its position in a split layout. Save the layout as an
-EventZoid workspace to return to it later.
-
-Sign in through OpenTodo. Keep passwords and setup tokens out of this file.
-Web Viewer shares its cookies with installed plugins, so use a trusted vault.
-EventZoid does not read or synchronize OpenTodo tasks.
+Mobile uses the same vault files as desktop. Week, Brain Dump, Memo canvases and external integrations stay on desktop.
 
 ## Todoist
 
@@ -121,7 +106,7 @@ CalDAV calendars are currently unsupported.
 ## Calendar and notes
 
 - Use **Calendars → New task calendar** to create a named, colored calendar such as Personal or Work. Each calendar is a Markdown note under `EventZoid Tasks/`; its checkboxes use Markdown with inline date fields. EventZoid works with the Obsidian Tasks plugin disabled. Update visibility and colors in **Calendars**, or use the file button to open the note.
-- Set a task calendar to **Private** in **Calendars** to hide it from Week and Day. The eye button next to **Assist** shows or hides all private calendars for the current session. Their source notes still show the original tasks.
+- Set a task calendar to **Private** in **Calendars** to hide it from Week and Day. The eye button in the Week toolbar shows or hides all private calendars for the current session. Their source notes still show the original tasks.
 - Double-click an empty timed slot, or use **New task event** in the toolbar to create a timed or all-day task. Edit a task to change its calendar. Dotted edges identify task events. Repeating events support daily and weekly patterns and can be edited per occurrence or as a whole series.
 - **Calendars → Import shadow events** moves existing shadow events into a task calendar you choose. Series, occurrence edits and linked notes carry over.
 - Click an event to show its details and notes alongside the calendar in Week or Day. Drag the divider to resize the sidebar. Recurring events have **Series** notes shared by every occurrence and **This time** notes for one session. Open a note or click **+ Note** to edit it in a split to the right. When there is already a split to the right, each note gets its own tab there. Use the trash icon to move a file to Trash. For a date without an event, write in the **Day** journal. Day does not list standalone date-only notes.
@@ -236,12 +221,6 @@ Use the trash icon next to a memo or canvas and confirm **Move to Trash** to rem
 ## Workspaces
 
 Use the **Switch EventZoid workspace** ribbon button to load a saved workspace or open **Manage EventZoid workspaces**. New workspaces save the current layout and open tabs. Edit the name, icon or color, or choose **Replace saved layout with the current layout** to update the snapshot. Deleting a workspace removes its snapshot.
-
-## Assist
-
-Run [Llama.app](https://github.com/ggml-org/Llama-macOS) and open **Assist** in Week. Choose an installed model and click **Sum week** or **Sum range** in five-day view. EventZoid sends the text of Markdown notes created during the visible dates to the local Llama server and shows the reply in a modal. It reads Llama.app’s local port on macOS and remembers your model in this vault. Closing the summary cancels the request.
-
-Use the refresh icon next to the picker to fetch the latest model list. **Model settings** saves temperature, reply length, and reasoning separately for each model in this vault. For Qwen2.5-Coder 3B Instruct Q4_K_M it also offers a copyable 8K, single-slot launch preset for Llama.app.
 
 ## License
 

@@ -7,7 +7,7 @@ The first public beta is planned for **0.11.0**. Keep mobile experimental and th
 - [ ] Review the [code review](review-0.11.0.md), pending changes and full history for personal information, credentials, private paths and licensing. A file removed today remains in Git history. Check that the release source URL will be public.
 - [ ] Match the version in `manifest.json` and `package.json`. Use a clean checkout with Node 24 and pnpm 11.25.0. Run the [build and test commands](../README.md#build-and-test), then `node scripts/check-release.cjs 0.11.0` with the actual candidate version.
 - [ ] Run the native checks below on the actual three files. Record versions, devices and results. Fix data loss, startup failures and regressions before publishing.
-- [ ] Review the built-in desktop dependencies and platform guards against the [directory requirements](https://docs.obsidian.md/community-directory/submission-requirements-for-plugins). The manifest enables mobile. Desktop uses Node and Electron for Google sign-in, Assist and other features. Simulated mobile checks cannot establish eligibility for the directory.
+- [ ] Review the built-in desktop dependencies and platform guards against the [directory requirements](https://docs.obsidian.md/community-directory/submission-requirements-for-plugins). The manifest enables mobile. Desktop uses Node and Electron for Google sign-in and other features. Simulated mobile checks cannot establish eligibility for the directory.
 - [ ] Use only fictional data in public examples. Keep announcements separate from the build and release steps.
 
 ## Native checks
@@ -19,7 +19,7 @@ Use disposable vaults and test accounts. Include the minimum supported Obsidian 
 | Clean desktop | Install the three files. Enable, disable and re-enable. Create a calendar, use quick add, drag a task in Week, edit a description, create a subtask, check off a repeat and inspect the Markdown. Restart and confirm persistence. |
 | Desktop upgrade | Upgrade a populated 0.10.x test vault without replacing plugin data. Check journal text, notes, habits, tasks, private visibility, projects, contacts, settings and workspace tabs. Restore a layout containing the retired panel. Verify sibling tabs and saved layouts survive. |
 | Desktop tools | Check Brain dump, Memo, mind maps, Canvas, Home, workspaces, theme contrast and a pop-out window. Test offline startup and verify no unexpected connections. |
-| Opt-in integrations | Check Google read, write consent, refresh and disconnect. Check Zoho read-only, Todoist completion, OpenTodo Web viewer, weather and local Assist cancellation. Confirm missing credentials and unavailable services leave local work usable. |
+| Opt-in integrations | Check Google read, write consent, refresh and disconnect. Check Zoho read-only, Todoist completion and weather. Confirm missing credentials and unavailable services leave local work usable. |
 | Phone | Test a physical device. Open Day, write a journal, check a habit, use Inbox and Upcoming, edit a project and contact, and reopen a memo. Check keyboard, touch targets, rotation, resume and restart. Verify desktop actions are absent. |
 | Sync | Sync an isolated test vault including plugin data. Edit contacts on the phone and change a desktop setting. Confirm both persist. Try saving a stale task editor after syncing a change and confirm the newer text survives. Avoid concurrent live-vault edits. |
 

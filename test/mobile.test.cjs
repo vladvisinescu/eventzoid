@@ -55,7 +55,6 @@ test("the mobile bundle starts with only Obsidian, exposes Inbox and Day and wai
   assert.deepEqual([...commands.keys()].sort(), ["contacts", "day", "inbox", "projects", "scratch", "scratch-new", "task-new"]);
   assert.equal(files.size, 0);
   assert.equal(plugin.google, undefined);
-  assert.equal(plugin.llama, undefined);
   plugin.onunload();
 });
 

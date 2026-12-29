@@ -36,16 +36,16 @@ test("loading across a clock gap and saving a setting preserves shadow records a
       async saveData(data) { this.saved = data; }
     }
     const dependencies = (name) => name === "obsidian" ? { ItemView: class {}, Plugin, addIcon() {} } : require(name);
-    new Function("require", "module", "calendar", "google", "scratch", "weather", "day", "habits", "assist", "hours",
+    new Function("require", "module", "calendar", "google", "scratch", "weather", "day", "habits", "hours",
       "taskCalendars", "pickers", "workspaces", "inbox", "noteTasks", "projects", "contacts", "brainDump", "home", "integrations", code)(
       dependencies, result, calendar, { GoogleCalendar: class {} }, {}, { Weather: class {}, readWeatherLocation: () => null },
-      {}, { RoutineStore: class {} }, { LlamaClient: class {} }, {},
+      {}, { RoutineStore: class {} }, {},
       require("../src/task-calendars"), {}, { readWorkspaces: () => [], registerWorkspaces() {} }, {}, require("../src/note-tasks"),
       { Projects: class { refresh() {} } }, { Contacts: class { refresh() {} } }, { register() {} }, { register() {} }, { register() {} },
     );
     const plugin = new result.exports();
     await plugin.onload();
-    await plugin.saveAssistModel("test-model");
+    await plugin.saveGoogleVisibility({ primary: false });
     assert.deepEqual(plugin.saved.shadows, records);
     process.env.TZ = "Europe/London";
     assert.ok(visible(plugin.saved.shadows).some(({ shadowId }) => shadowId === shadow.id));

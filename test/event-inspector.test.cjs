@@ -110,11 +110,11 @@ function fixture(openBrowser = async () => {}) {
   const contacts = { exports: {} };
   new Function("require", "module", "projects", fs.readFileSync(path.join(__dirname, "../src/contacts.js"), "utf8"))(
     dependencies, contacts, projects.exports);
-  const load = new Function("require", "module", "calendar", "taskList", "day", "google", "scratch", "weather", "habits", "assist", "hours",
+  const load = new Function("require", "module", "calendar", "taskList", "day", "google", "scratch", "weather", "habits", "hours",
     "taskCalendars", "pickers", "workspaces", "inbox", "noteTasks", "projects", "contacts", "brainDump", "home", "integrations", code + "\nreturn EventZoidView;");
   const WeekView = load(dependencies, pluginModule, calendar, taskList.exports,
     { DayView, TYPE_PROPERTY: "eventzoid-type" }, { GoogleCalendar: class {}, openBrowser }, {},
-    { Weather: class {}, readWeatherLocation: () => null }, { RoutineStore: class {} }, { LlamaClient: class {} }, {},
+    { Weather: class {}, readWeatherLocation: () => null }, { RoutineStore: class {} }, {},
     require("../src/task-calendars"), {}, { readWorkspaces: () => [], registerWorkspaces() {} }, inbox.exports, require("../src/note-tasks"), projects.exports, contacts.exports, { register() {} }, { register() {} }, { register() {} });
   const Plugin = pluginModule.exports;
   const plugin = new Plugin();
@@ -720,7 +720,7 @@ test("project CRUD, pin limit and links survive queued settings writes and reloa
   await projects.save(first, { ...fields, pinned: false, title: "FHIR basics" });
   await assert.rejects(projects.remove(first), /changed/);
   await projects.save(null, { ...fields, title: "Fourth" });
-  await plugin.saveAssistModel("settings");
+  await plugin.saveGoogleVisibility({ primary: false });
   const restored = await projectsFixture(plugin.saved);
   assert.deepEqual(restored.projects.find(first.id), { ...first, title: "FHIR basics", pinned: false });
   assert.equal(restored.projects.records.filter(p => p.pinned).length, 3);
@@ -1149,7 +1149,7 @@ test("contacts keep their type, details and identity through queued writes, edit
   const plugin = await projectsFixture({ projects: [{ id: "p", title: "Work" }] });
   const person = { title: " Ada ", description: " Friend ", phone: " 123 ", email: "ada@example.org" };
   const shop = { title: "Corner shop", kind: "business", website: "https://example.org", color: "#459F9A" };
-  await Promise.all([plugin.contacts.save(null, person), plugin.contacts.save(null, shop), plugin.saveAssistModel("test")]);
+  await Promise.all([plugin.contacts.save(null, person), plugin.contacts.save(null, shop), plugin.saveGoogleVisibility({ primary: false })]);
   const [ada, business] = plugin.contacts.sorted;
   assert.equal(ada.title, "Ada");
   assert.equal(ada.kind, "person");
@@ -1340,7 +1340,7 @@ test("desktop saves preserve synced changes and reject stale edits on both devic
   await phone.contacts.save(null, { title: "Ona" });
   await phone.projects.save(phone.projects.find("map"), { ...stale, title: "Platform 42" });
   data.savedWorkspaces = [{ id: "workspace", name: "Desktop", layout: { main: {} } }];
-  await desktop.saveAssistModel("settings");
+  await desktop.saveGoogleVisibility({ primary: false });
   assert.equal(data.contacts[0].title, "Ona");
   assert.equal(data.savedWorkspaces[0].name, "Desktop");
   assert.equal(data.futureSetting, 42);
