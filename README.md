@@ -67,7 +67,7 @@ The checkbox completes a task in Todoist. [Todoist advances recurring tasks and 
 
 ## Zoho Calendar
 
-1. Run **EventZoid: Zoho Calendar settings** or use **Calendars** in Week. Select the data centre matching your Zoho Calendar domain.
+1. Run **EventZoid: Zoho Calendar settings** or open **Calendars → Accounts → Connect Zoho** in Week. Select the data centre matching your Zoho Calendar domain.
 2. Open the API Console and create a [Self Client](https://www.zoho.com/developer/oauth/self-client/authorization-code-flow.html). Paste the client ID and secret into EventZoid.
 3. On **Generate Code**, request only `ZohoCalendar.calendar.READ,ZohoCalendar.event.READ`. Paste the short-lived code into EventZoid and choose **Connect read-only**.
 4. Choose calendars and select **Apply Zoho changes**. The default calendar starts selected when available.
@@ -84,14 +84,14 @@ Select **5 days** beside **Today** for a rolling calendar that starts today. **Y
 
 All-day events from visible Google, local and Zoho calendars appear below the dates by default. Multi-day events appear on each covered date. Click an event for details and notes. To hide this row in both views, uncheck **Calendar settings → Display → Show all-day events in Week and 5 days**.
 
-Use **Calendars** for task calendar visibility, colour and privacy (saved immediately), Google selections (**Apply Google changes**) and Zoho. **Calendar settings** opens Schedule in the calendar and Habits in Day. Display preferences save immediately. Schedule, time windows and individual habits have separate save actions.
+Use **Calendars → Visibility** for task calendar visibility, colour and privacy (saved immediately) and Google selections (**Apply Google changes**). Manage Google and Zoho under **Calendars → Accounts**. **Calendar settings** opens Schedule in the calendar and Habits in Day. Display preferences save immediately. Schedule, time windows and individual habits have separate save actions.
 
 ## Connect Google
 
 1. In [Google Personal mode](https://console.cloud.google.com/auth/overview/personal), create a **Desktop app** registration under the Google account whose calendar you want to see. Download its JSON file. Enable the [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com) in the same project.
-2. Run **EventZoid: Google Calendar sign-in**. Select the downloaded JSON and choose **Sign in with Google**. Finish authorization in your browser and return to Obsidian.
-3. EventZoid starts with the primary calendar and calendars selected in Google. Use **Calendars** in the week toolbar to show or hide individual calendars in this vault. Use the cloud button to refresh or disconnect. Google tokens are stored in Obsidian’s local secret storage.
-4. To create Google events, choose **New Google event** and approve event write access using the same Google account. Select a writable calendar and choose whether the event repeats daily, weekly, monthly, or yearly. Weekly rules can include multiple weekdays, and repeats can end on a date.
+2. Open **Calendars → Accounts** or run **EventZoid: Google Calendar sign-in**. Select the downloaded JSON and choose **Sign in with Google**. Finish authorization in your browser and return to Obsidian.
+3. EventZoid starts with the primary calendar and calendars selected in Google. Use **Calendars** in the week toolbar to show or hide individual calendars in this vault. Use **Calendars → Accounts** to refresh or disconnect. Google tokens are stored in Obsidian’s local secret storage.
+4. To create Google events, choose **Add event → Google Calendar event** and approve event write access using the same Google account. Select a writable calendar and choose whether the event repeats daily, weekly, monthly, or yearly. Weekly rules can include multiple weekdays, and repeats can end on a date.
 
 ## Reschedule an event
 
@@ -101,21 +101,21 @@ Drag the top or bottom handle on a timed event to adjust just its start or end. 
 
 For a repeating event, choose **Only this event** to keep its original occurrence identity and linked notes, or **All events in series** to change the series master once. A whole local series change is blocked when that would strand linked occurrence notes or invalidate edited or skipped dates. Google whole-series edits are limited to future first occurrences in simple daily or weekly series, with no exceptions and the current display time zone for timed events. Some rules and unsafe changes are disabled with a reason.
 
-Task events are saved in the vault. To move Google events, enable write access from the Google Calendar cloud menu. Only ordinary events you organize on writable calendars are eligible. Guest update emails are not requested; reschedule in Google Calendar itself when you need to notify guests. If another client already changed the event, EventZoid refreshes instead of overwriting it.
+Task events are saved in the vault. To move Google events, enable write access under **Calendars → Accounts**. Only ordinary events you organize on writable calendars are eligible. Guest update emails are not requested; reschedule in Google Calendar itself when you need to notify guests. If another client already changed the event, EventZoid refreshes instead of overwriting it.
 
 CalDAV calendars are currently unsupported.
 
 ## Calendar and notes
 
 - Use **Calendars → New task calendar** to create a named, colored calendar such as Personal or Work. Each calendar is a Markdown note under `EventZoid Tasks/`; its checkboxes use Markdown with inline date fields. EventZoid works with the Obsidian Tasks plugin disabled. Update visibility and colors in **Calendars**, or use the file button to open the note.
-- Set a task calendar to **Private** in **Calendars** to hide it from Week and Day. The eye button in the Week toolbar shows or hides all private calendars for the current session. Their source notes still show the original tasks.
-- Double-click an empty timed slot, or use **New task event** in the toolbar to create a timed or all-day task. Edit a task to change its calendar. Dotted edges identify task events. Repeating events support daily and weekly patterns and can be edited per occurrence or as a whole series.
+- Set a task calendar to **Private** in **Calendars** to hide it from Week and Day. Use **Calendars → Visibility → Show private calendars for this session** to reveal private calendars. An eye appears on the Calendars button while they’re visible. Their source notes still show the original tasks.
+- Double-click an empty timed slot, or use **Add event → Task event** to create a timed or all-day task. Edit a task to change its calendar. Dotted edges identify task events. Repeating events support daily and weekly patterns and can be edited per occurrence or as a whole series.
 - **Calendars → Import shadow events** moves existing shadow events into a task calendar you choose. Series, occurrence edits and linked notes carry over.
 - Click an event to show its details and notes alongside the calendar in Week or Day. Drag the divider to resize the sidebar. Recurring events have **Series** notes shared by every occurrence and **This time** notes for one session. Open a note or click **+ Note** to edit it in a split to the right. When there is already a split to the right, each note gets its own tab there. Use the trash icon to move a file to Trash. For a date without an event, write in the **Day** journal. Day does not list standalone date-only notes.
 - Calendar notes live under `EventZoid Notes/`. `eventzoid-date` records the date selected when the note was created. The `eventzoid-event` property links it to an event or series, and `eventzoid-type` supplies its label in Day.
 - Use **Calendar settings → Schedule** in the toolbar to set the faint background range. Under **Visible hours**, show the full day, match the work hours, or choose a custom time range. **Default event duration** sets new timed events to 15, 30, or 60 minutes. EventZoid uses the vault’s current theme.
 - Week dims events after they end by default. Change this with **Calendar settings → Display → Dim past events**.
-- Choose **Weather location** in the week toolbar and search for a city. Forecast icons appear next to dates covered by Open-Meteo. Click an icon for the high, low, chance of precipitation, and maximum wind.
+- Choose **Settings → Weather** and search for a city. Forecast icons appear next to dates covered by Open-Meteo. Click an icon for the high, low, chance of precipitation, and maximum wind.
 
 ## Home and Brain dump
 

@@ -133,16 +133,15 @@ class EventZoidView extends ItemView {
     setIcon(addEvent.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     addEvent.createSpan({ text: "Add event" });
     addEvent.addEventListener("click", () => this.openAddEvent());
-    const calendars = this.iconButton(actions, "Calendars", "list-filter", () => this.openCalendars());
-    calendars.createSpan({ cls: "eventzoid-calendars-label", text: "Calendars" });
-    this.accountButton = this.iconButton(actions, "Google Calendar", "cloud", () => this.openAccount());
-    this.searchButton = this.iconButton(actions, "Find an event this week", "search", () => this.openSearch());
-    this.privateCalendarsButton = this.iconButton(actions, "Show private calendars", "eye-off", () => {
-      this.plugin.showPrivateTaskCalendars = !this.plugin.showPrivateTaskCalendars;
-      this.plugin.redraw();
+    this.calendarsButton = actions.createEl("button", {
+      cls: "eventzoid-icon-button", attr: { type: "button", "aria-label": "Calendars", "aria-haspopup": "dialog" },
     });
-    this.iconButton(actions, "Weather location", "cloud-sun", () => this.openWeatherLocation());
-    this.iconButton(actions, "Calendar settings", "settings-2", () => this.openSchedule());
+    this.calendarsIcon = this.calendarsButton.createSpan({ attr: { "aria-hidden": "true" } });
+    this.calendarsButton.createSpan({ cls: "eventzoid-action-label", text: "Calendars" });
+    this.calendarsButton.addEventListener("click", () => this.openCalendars());
+    const settings = this.iconButton(actions, "Calendar settings", "settings-2", () => this.openSchedule());
+    settings.setAttribute("aria-haspopup", "dialog");
+    settings.createSpan({ cls: "eventzoid-action-label", text: "Settings" });
 
     this.scroller = calendarPane.createDiv({
       cls: "eventzoid-scroll",
@@ -295,7 +294,6 @@ class EventZoidView extends ItemView {
     this.weekRoutines = [];
     this.zohoEvents = [];
     this.render();
-    this.refreshSearchResults?.();
     this.reloadRoutines();
     this.reloadGoogle();
     this.reloadZoho();
@@ -350,10 +348,7 @@ class EventZoidView extends ItemView {
 
   reloadZoho() {
     const start = startOfDay(this.week);
-    return this.plugin.loadZoho?.(this, start, addDays(start, this.dayCount), () => {
-      this.render();
-      this.refreshSearchResults?.();
-    });
+    return this.plugin.loadZoho?.(this, start, addDays(start, this.dayCount), () => this.render());
   }
 
   async reloadGoogle() {
@@ -361,15 +356,11 @@ class EventZoidView extends ItemView {
     const google = this.plugin.google;
     const connected = google.connected();
     this.googleLoadError = "";
-    this.accountButton.classList.toggle("is-connected", connected);
-    this.accountButton.classList.remove("is-error");
-    this.accountButton.setAttribute("title", connected ? "Google Calendar" : "Sign in to Google Calendar");
-    this.accountButton.removeAttribute("aria-description");
+    this.updateCalendarsButton();
     if (!connected) {
       this.googleGroups = [];
       this.googleCalendars = null;
       this.render();
-      this.refreshSearchResults?.();
       return;
     }
     try {
@@ -384,13 +375,10 @@ class EventZoidView extends ItemView {
       this.googleGroups = groups;
       this.render();
       this.eventInspector?.refreshGoogleEvent(groups);
-      this.refreshSearchResults?.();
     } catch (error) {
       if (id !== this.fetchId) return;
       this.googleLoadError = error.message || "Google Calendar is temporarily unavailable.";
-      this.accountButton.classList.add("is-error");
-      this.accountButton.setAttribute("title", this.googleLoadError);
-      this.accountButton.setAttribute("aria-description", this.googleLoadError);
+      this.updateCalendarsButton();
     }
   }
 
@@ -544,11 +532,7 @@ class EventZoidView extends ItemView {
     this.clearDropSlotPreview();
     this.eventLinks?.resetCards();
     this.weekEventCards.clear();
-    const showPrivate = String(Boolean(this.plugin.showPrivateTaskCalendars));
-    if (this.privateCalendarsButton?.getAttribute("aria-pressed") !== showPrivate) {
-      this.privateCalendarsButton?.setAttribute("aria-pressed", showPrivate);
-      if (this.privateCalendarsButton) setIcon(this.privateCalendarsButton, showPrivate === "true" ? "eye" : "eye-off");
-    }
+    this.updateCalendarsButton();
     const dates = this.visibleDates();
     const first = dates[0];
     const last = dates.at(-1);
@@ -564,8 +548,6 @@ class EventZoidView extends ItemView {
       button.title = label + (this.fiveDay ? " five days" : " week");
       button.setAttribute("aria-label", button.title);
     }
-    this.searchButton.title = this.fiveDay ? "Find an event in view" : "Find an event this week";
-    this.searchButton.setAttribute("aria-label", this.searchButton.title);
 
     const days = dates.map(dateKey);
     const start = startOfDay(first).getTime();
@@ -652,37 +634,21 @@ class EventZoidView extends ItemView {
     return dialog;
   }
 
-  openSearch() {
-    const dialog = this.openDialog(this.fiveDay ? "Find an event in view" : "Find an event this week");
-    const input = dialog.createEl("input", {
-      cls: "eventzoid-search-input",
-      attr: { type: "search", "aria-label": "Event title or location", placeholder: "Event title or location" },
-    });
-    const results = dialog.createDiv("eventzoid-search-results");
-    dialogs.footer(dialog, dialog, "Close");
-    const render = () => {
-      results.empty();
-      const query = input.value.trim().toLocaleLowerCase();
-      for (const event of this.events) {
-        const name = event.location ? event.title + " · " + event.location : event.title;
-        if (!name.toLocaleLowerCase().includes(query)) continue;
-        const choice = results.createEl("button", { text: name, attr: { type: "button" } });
-        choice.addEventListener("click", () => {
-          dialog.close();
-          const date = new Date(Math.max(event.startMs, startOfDay(this.week).getTime()));
-          this.openEventSidebar(event, dateKey(date));
-        });
-      }
-      if (!results.childElementCount) results.createEl("p", { text: "No events found." });
-    };
-    input.addEventListener("input", render);
-    this.refreshSearchResults = render;
-    dialog.addEventListener("close", () => {
-      if (this.refreshSearchResults === render) this.refreshSearchResults = null;
-    });
-    render();
-    dialog.showModal();
-    input.focus();
+  updateCalendarsButton() {
+    const button = this.calendarsButton;
+    if (!button) return;
+    const visible = Boolean(this.plugin.showPrivateTaskCalendars);
+    const description = [visible && "Private calendars visible", this.googleLoadError].filter(Boolean).join(" · ");
+    const icon = visible ? "eye" : "list-filter";
+    if (this.currentCalendarsIcon !== icon) {
+      setIcon(this.calendarsIcon, icon);
+      this.currentCalendarsIcon = icon;
+    }
+    button.classList.toggle("is-private-visible", visible);
+    button.classList.toggle("is-error", Boolean(this.googleLoadError));
+    button.title = description || "Calendars";
+    if (description) button.setAttribute("aria-description", description);
+    else button.removeAttribute("aria-description");
   }
 
   openSchedule() {
@@ -782,11 +748,15 @@ class EventZoidView extends ItemView {
   openAddEvent(initial = "task") {
     const dialog = this.openDialog("Add event");
     dialog.addClass("eventzoid-event-creator");
-    const tabs = dialog.createDiv({ cls: "eventzoid-dialog-tabs", attr: { role: "tablist", "aria-label": "Event type" } });
-    const panels = dialog.createDiv();
-    const id = "eventzoid-event-type-" + randomUUID();
     const types = [["task", "Task event", (panel) => this.plugin.eventEditorFor(this).editEvent(null, "series", null, null, { dialog, panel })],
       ["google", "Google Calendar event", (panel) => this.renderGoogleEventForm(dialog, panel)]];
+    return this.showDialogTabs(dialog, "Event type", initial, types);
+  }
+
+  showDialogTabs(dialog, label, initial, types) {
+    const tabs = dialog.createDiv({ cls: "eventzoid-dialog-tabs", attr: { role: "tablist", "aria-label": label } });
+    const panels = dialog.createDiv();
+    const id = "eventzoid-tab-" + randomUUID();
     const items = types.map(([key, text, render]) => {
       const tabId = id + "-" + key;
       const button = tabs.createEl("button", {
@@ -796,6 +766,7 @@ class EventZoidView extends ItemView {
       return { key, button, panel, render, loaded: false };
     });
     const select = (index) => {
+      if (items[index].button.disabled) return;
       for (const [i, { button, panel }] of items.entries()) {
         button.setAttribute("aria-selected", String(index === i));
         button.tabIndex = index === i ? 0 : -1;
@@ -805,7 +776,7 @@ class EventZoidView extends ItemView {
       tab.button.focus();
       if (!tab.loaded) {
         tab.loaded = true;
-        tab.render(tab.panel);
+        return tab.render(tab.panel, items);
       }
     };
     for (const [index, { button }] of items.entries()) {
@@ -819,7 +790,7 @@ class EventZoidView extends ItemView {
       });
     }
     dialog.showModal();
-    select(items.findIndex(({ key }) => key === initial));
+    return select(items.findIndex(({ key }) => key === initial));
   }
 
   async renderGoogleEventForm(dialog, panel) {
@@ -907,12 +878,6 @@ class EventZoidView extends ItemView {
     });
   }
 
-  openGooglePermissions() {
-    const dialog = this.openDialog("Enable Google Calendar write access");
-    this.renderGooglePermissions(dialog, dialog, () => this.openAccount());
-    dialog.showModal();
-  }
-
   renderGooglePermissions(dialog, panel, onAuthorized) {
     const connection = this.plugin.google;
     panel.createEl("p", { text: "Continue with the same Google account to enable writing to calendars you can edit." });
@@ -941,24 +906,25 @@ class EventZoidView extends ItemView {
     });
   }
 
-  async openCalendars() {
+  openCalendars(initial = "visibility") {
     const dialog = this.openDialog("Calendars");
     dialog.addClass("eventzoid-sources");
-    const tasks = dialog.createEl("section");
+    return this.showDialogTabs(dialog, "Calendars", initial, [
+      ["visibility", "Visibility", (panel, [, accounts]) => this.renderCalendarVisibility(dialog, panel, accounts.button)],
+      ["accounts", "Accounts", (panel) => this.renderCalendarAccounts(dialog, panel)],
+    ]);
+  }
+
+  async renderCalendarVisibility(dialog, panel, accounts) {
+    const tasks = panel.createEl("section");
     this.renderTaskCalendars(tasks);
-    const zoho = dialog.createEl("section", { cls: "eventzoid-provider" });
-    zoho.createEl("h4", { text: "Zoho Calendar" });
-    const manage = zoho.createEl("button", { text: this.plugin.zoho.account() ? "Manage calendars" : "Connect Zoho",
-      attr: { type: "button" } });
-    manage.addEventListener("click", () => { dialog.close(); this.plugin.openZoho(); });
-    const google = dialog.createEl("section");
+    const google = panel.createEl("section");
     google.createEl("h4", { text: "Google Calendar" });
     const connection = this.plugin.google;
     if (!connection.connected()) {
       google.createEl("p", { text: "Connect Google Calendar to choose which calendars to show." });
-      dialogs.footer(dialog, dialog, "Close").actions.createEl("button", { text: "Connect Google Calendar", cls: "eventzoid-cta", attr: { type: "button" } })
-        .addEventListener("click", () => this.openAccount());
-      dialog.showModal();
+      dialogs.footer(panel, dialog, "Close").actions.createEl("button", { text: "Connect Google Calendar", cls: "eventzoid-cta", attr: { type: "button" } })
+        .addEventListener("click", () => accounts.click());
       return;
     }
 
@@ -966,7 +932,6 @@ class EventZoidView extends ItemView {
     const form = google.createEl("form");
     const list = form.createDiv({ cls: "eventzoid-calendar-list", attr: { role: "group", "aria-label": "Visible Google calendars" } });
     const { actions } = dialogs.footer(form, dialog, "Close");
-    dialog.showModal();
     try {
       if (!this.googleCalendars) status.setText("Loading calendars…");
       const calendars = this.googleCalendars ?? await connection.listCalendars();
@@ -990,14 +955,14 @@ class EventZoidView extends ItemView {
       });
       const undo = actions.createEl("button", { text: "Undo", attr: { type: "button", "aria-label": "Undo Google changes" } });
       const save = actions.createEl("button", { text: "Apply Google changes", cls: "eventzoid-cta", attr: { type: "submit" } });
-      // These actions open a different dialog. Don't lose pending Google choices on the way there.
-      const exits = [manage, ...tasks.querySelectorAll(".eventzoid-dialog-actions button")];
+      // Account changes and task creation can close the dialog. Protect unsaved choices.
+      const exits = [accounts, ...tasks.querySelectorAll(".eventzoid-dialog-actions button")];
       const update = () => {
         const dirty = choices.some(({ checkbox, visible }) => checkbox.checked !== visible);
         save.disabled = !dirty;
         undo.hidden = !dirty;
         for (const button of exits) button.disabled = dirty;
-        status.setText(dirty ? "Apply your Google changes or undo them before opening another dialog." : "");
+        status.setText(dirty ? "Apply or undo Google changes before managing accounts or adding calendars." : "");
       };
       undo.addEventListener("click", () => {
         for (const { checkbox, visible } of choices) checkbox.checked = visible;
@@ -1030,6 +995,14 @@ class EventZoidView extends ItemView {
   renderTaskCalendars(dialog) {
     dialog.createEl("h4", { text: "Task calendars" });
     dialog.createEl("p", { cls: "eventzoid-muted", text: "Visibility, colour and privacy changes save immediately." });
+    const privacy = dialog.createEl("label", { cls: "eventzoid-calendar-choice" });
+    const showPrivate = privacy.createEl("input", { attr: { type: "checkbox" } });
+    privacy.createSpan({ text: "Show private calendars for this session" });
+    showPrivate.checked = Boolean(this.plugin.showPrivateTaskCalendars);
+    showPrivate.addEventListener("change", () => {
+      this.plugin.showPrivateTaskCalendars = showPrivate.checked;
+      this.plugin.redraw();
+    });
     const list = dialog.createDiv({ cls: "eventzoid-calendar-list", attr: { role: "group", "aria-label": "Task calendars" } });
     for (const calendar of this.plugin.taskStore.calendars) {
       const { id, name, color, isPrivate } = calendar;
@@ -1167,74 +1140,28 @@ class EventZoidView extends ItemView {
     });
   }
 
-  openWeatherLocation() {
-    const dialog = this.openDialog("Weather location");
-    const location = this.plugin.weatherLocation;
-    if (location) dialog.createEl("p", { text: location.label });
-    const form = dialog.createEl("form", { cls: "eventzoid-event-form" });
-    const city = inputField(form, "City", "search", "");
-    city.required = true;
-    city.minLength = 2;
-    const results = form.createDiv("eventzoid-search-results");
-    const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "status" } });
-    form.createEl("p", { cls: "eventzoid-muted", text: "City search and forecasts use Open-Meteo." });
-    const { actions } = dialogs.footer(form, dialog);
-    if (location) {
-      actions.createEl("button", { text: "Turn off weather", attr: { type: "button" } }).addEventListener("click", async () => {
-        try {
-          await this.plugin.saveWeatherLocation(null);
-          dialog.close();
-        } catch { new Notice("Could not save your weather settings."); }
-      });
-    }
-    const find = actions.createEl("button", { text: "Find city", cls: "eventzoid-cta", attr: { type: "submit" } });
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      if (find.disabled) return;
-      find.disabled = true;
-      results.empty();
-      status.empty();
-      try {
-        const places = await this.plugin.weather.searchPlaces(city.value.trim());
-        if (!dialog.open) return;
-        if (!places.length) status.setText("No matching cities.");
-        for (const place of places) {
-          const button = results.createEl("button", { text: place.label, attr: { type: "button" } });
-          button.addEventListener("click", async () => {
-            for (const choice of results.querySelectorAll("button")) choice.disabled = true;
-            find.disabled = true;
-            try {
-              await this.plugin.saveWeatherLocation(place);
-              dialog.close();
-            } catch {
-              status.setText("Could not save the weather location.");
-              for (const choice of results.querySelectorAll("button")) choice.disabled = false;
-              find.disabled = false;
-            }
-          });
-        }
-      } catch {
-        status.setText("Could not search for cities. Try again in a moment.");
-      } finally {
-        find.disabled = false;
-      }
-    });
-    dialog.showModal();
-    city.focus();
-  }
-
-  openAccount() {
+  renderCalendarAccounts(dialog, panel) {
+    const zoho = panel.createEl("section", { cls: "eventzoid-provider" });
+    zoho.createEl("h4", { text: "Zoho Calendar" });
+    const manage = zoho.createEl("button", { text: this.plugin.zoho.account() ? "Manage calendars" : "Connect Zoho",
+      attr: { type: "button" } });
+    manage.addEventListener("click", () => { dialog.close(); this.plugin.openZoho(); });
+    const google = panel.createEl("section");
+    google.createEl("h4", { text: "Google Calendar" });
     const connection = this.plugin.google;
-    const dialog = this.openDialog("Google Calendar");
-    dialog.createEl("p", { text: connection.connected()
+    google.createEl("p", { text: connection.connected()
       ? connection.canCreateEvents() ? "Connected with permission to create and reschedule eligible Google events." : "Connected with read-only access."
       : "Connect an account to see existing Google Calendar events and calendar colours." });
-    if (this.googleLoadError) dialog.createEl("p", { cls: "eventzoid-form-status", text: this.googleLoadError });
-    const actions = dialog.createDiv("eventzoid-dialog-actions");
+    if (this.googleLoadError) google.createEl("p", { cls: "eventzoid-form-status", text: this.googleLoadError });
+    const actions = google.createDiv("eventzoid-dialog-actions");
     if (connection.connected()) {
       if (!connection.canCreateEvents()) {
         actions.createEl("button", { text: "Enable Google write access", attr: { type: "button" } })
-          .addEventListener("click", () => this.openGooglePermissions());
+          .addEventListener("click", () => {
+            google.empty();
+            google.createEl("h4", { text: "Enable Google Calendar write access" });
+            this.renderGooglePermissions(dialog, google, () => this.openCalendars("accounts"));
+          });
       }
       actions.addClass("is-inline");
       actions.createEl("button", { text: "Disconnect Google", attr: { type: "button" } })
@@ -1243,15 +1170,13 @@ class EventZoidView extends ItemView {
           this.plugin.clearGoogle();
           dialog.close();
         });
-      dialogs.footer(dialog, dialog, "Close").actions.createEl("button", {
+      dialogs.footer(google, dialog, "Close").actions.createEl("button", {
         text: "Refresh Google events", cls: "eventzoid-cta", attr: { type: "button" },
       }).addEventListener("click", () => { dialog.close(); this.plugin.reloadGoogle(); });
-      dialog.showModal();
       return;
     }
 
-    this.renderGoogleSignIn(dialog, dialog, () => dialog.close(), actions);
-    dialog.showModal();
+    this.renderGoogleSignIn(dialog, google, () => dialog.close(), actions);
   }
 
   renderGoogleSignIn(dialog, panel, onConnected, actions = panel.createDiv("eventzoid-dialog-actions")) {
@@ -2356,7 +2281,7 @@ module.exports = class EventZoidPlugin extends Plugin {
     } });
     this.addCommand({ id: "google", name: "Google Calendar sign-in", callback: async () => {
       const leaf = await this.openWeek();
-      if (leaf.view instanceof EventZoidView) leaf.view.openAccount();
+      if (leaf.view instanceof EventZoidView) leaf.view.openCalendars("accounts");
     } });
     this.addRibbonIcon("calendar-days", "Open EventZoid", () => this.openWeek());
     this.addRibbonIcon("notebook-pen", "Open EventZoid Memo", () => this.openMode(SCRATCH_VIEW_TYPE));
@@ -2569,7 +2494,6 @@ module.exports = class EventZoidPlugin extends Plugin {
     for (const view of this.weekViews()) {
       view.eventEditor?.closeHiddenTaskDialog();
       view.render();
-      view.refreshSearchResults?.();
       view.eventInspector?.renderContext();
     }
     for (const view of this.dayViews()) {
@@ -3145,6 +3069,59 @@ module.exports = class EventZoidPlugin extends Plugin {
 
   saveGoogleVisibility(changes) {
     return this.queueSave((state) => { state.googleVisibility = { ...state.googleVisibility, ...changes }; });
+  }
+
+  renderWeatherLocation(dialog, panel) {
+    const location = this.weatherLocation;
+    if (location) panel.createEl("p", { text: location.label });
+    const form = panel.createEl("form", { cls: "eventzoid-event-form" });
+    const city = inputField(form, "City", "search", "");
+    city.required = true;
+    city.minLength = 2;
+    const results = form.createDiv("eventzoid-weather-results");
+    const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "status" } });
+    form.createEl("p", { cls: "eventzoid-muted", text: "City search and forecasts use Open-Meteo." });
+    const { actions } = dialogs.footer(form, dialog);
+    if (location) {
+      actions.createEl("button", { text: "Turn off weather", attr: { type: "button" } }).addEventListener("click", async () => {
+        try {
+          await this.saveWeatherLocation(null);
+          dialog.close();
+        } catch { new Notice("Could not save your weather settings."); }
+      });
+    }
+    const find = actions.createEl("button", { text: "Find city", cls: "eventzoid-cta", attr: { type: "submit" } });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (find.disabled) return;
+      find.disabled = true;
+      results.empty();
+      status.empty();
+      try {
+        const places = await this.weather.searchPlaces(city.value.trim());
+        if (!dialog.open) return;
+        if (!places.length) status.setText("No matching cities.");
+        for (const place of places) {
+          const button = results.createEl("button", { text: place.label, attr: { type: "button" } });
+          button.addEventListener("click", async () => {
+            for (const choice of results.querySelectorAll("button")) choice.disabled = true;
+            find.disabled = true;
+            try {
+              await this.saveWeatherLocation(place);
+              dialog.close();
+            } catch {
+              status.setText("Could not save the weather location.");
+              for (const choice of results.querySelectorAll("button")) choice.disabled = false;
+              find.disabled = false;
+            }
+          });
+        }
+      } catch {
+        status.setText("Could not search for cities. Try again in a moment.");
+      } finally {
+        find.disabled = false;
+      }
+    });
   }
 
   async saveWeatherLocation(location) {

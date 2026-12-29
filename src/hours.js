@@ -381,13 +381,13 @@ function renderHoursSettings(dialog, plugin, day, initial = "schedule") {
   const id = "eventzoid-hours-" + randomUUID();
   const nav = dialog.createDiv({ cls: "eventzoid-hours-tabs", attr: { role: "tablist", "aria-label": "Calendar settings" } });
   const panels = dialog.createDiv("eventzoid-hours-panels");
-  const tabs = [["display", "Display"], ["schedule", "Schedule"], ["windows", "Time windows"], ["habits", "Habits"]].map(([key, text]) => {
+  const tabs = [["display", "Display"], ["schedule", "Schedule"], ["windows", "Time windows"], ["habits", "Habits"], ["weather", "Weather"]].map(([key, text]) => {
     const tabId = id + "-" + key;
     const button = nav.createEl("button", { text, attr: { type: "button", role: "tab", id: tabId, "aria-controls": tabId + "-panel" } });
     const panel = panels.createDiv({ attr: { role: "tabpanel", id: tabId + "-panel", "aria-labelledby": tabId } });
     return { key, button, panel };
   });
-  const [display, schedule, windows, habits] = tabs.map(tab => tab.panel);
+  const [display, schedule, windows, habits, weather] = tabs.map(tab => tab.panel);
   display.createEl("p", { cls: "eventzoid-muted", text: "Display changes save immediately." });
   plugin.renderHabitPlacement(display);
   for (const [setting, text] of [
@@ -401,6 +401,7 @@ function renderHoursSettings(dialog, plugin, day, initial = "schedule") {
   }
   dialogs.footer(display, dialog, "Done");
   renderWorkHours(schedule, dialog, plugin);
+  plugin.renderWeatherLocation(dialog, weather);
   let windowLoad;
   const habitList = habits.createDiv();
   let habitLoad;

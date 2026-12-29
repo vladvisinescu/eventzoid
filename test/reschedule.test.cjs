@@ -503,6 +503,11 @@ test("five-day grid rebuilds date, load and timed rows and uses the visible date
   plugin.habits = { forDates: async days => { routines = days; return days.map(() => []); } };
   await week.onOpen();
   await Promise.resolve();
+  const toolbar = week.contentEl.children[0].children[0];
+  const actions = toolbar.children.at(-1);
+  assert.deepEqual(actions.children.map(button => button.options.attr["aria-label"] ?? button.children.at(-1).options.text),
+    ["Add event", "Calendars", "Calendar settings"]);
+  assert.ok(actions.children.every(button => button.options.attr["aria-haspopup"] === "dialog"));
   requests.length = 0;
   const today = calendar.civilDate("2026-03-29");
   week.applyRange({ fiveDay: true, showYesterday: true }, today);
@@ -558,7 +563,10 @@ test("Calendars applies only changed Google selections and keeps other sources i
   week.googleCalendars = [{ id: "one", summary: "One", selected: true }, { id: "two", summary: "Two", selected: true }];
   week.renderTaskCalendars = panel => { panel.querySelectorAll = () => []; };
   await week.openCalendars();
-  const [heading, tasks, zoho, google] = week.dialog.children;
+  const [heading, nav, panels] = week.dialog.children;
+  const [tasks, google] = panels.children[0].children;
+  const [visibility, accounts] = nav.children;
+  assert.deepEqual(nav.children.map(tab => tab.options.text), ["Visibility", "Accounts"]);
   assert.equal(heading.children[0].options.text, "Calendars");
   assert.equal(tasks.tag, "section");
   const form = google.children.at(-1);
@@ -570,14 +578,87 @@ test("Calendars applies only changed Google selections and keeps other sources i
   const checkbox = list.children[1].children[0];
   const change = () => { checkbox.checked = false; list.dispatch("change"); };
   change();
-  assert.equal(zoho.children[1].disabled, true);
+  assert.equal(accounts.disabled, true);
+  visibility.dispatch("keydown", { key: "ArrowRight" });
+  assert.equal(panels.children[1].hidden, true);
   undo.dispatch("click");
   assert.equal(checkbox.checked, true);
-  assert.equal(zoho.children[1].disabled, false);
+  assert.equal(accounts.disabled, false);
   assert.equal(saved.length, 0);
   change();
   await form.dispatch("submit");
   assert.deepEqual(saved, [{ two: false }]);
+});
+
+test("Calendars toggles session privacy and routes account management to the same dialog", async () => {
+  const { plugin, week } = fixture();
+  plugin.taskStore = { calendars: [] };
+  plugin.shadows = [];
+  plugin.google = { connected: () => false };
+  plugin.zoho = { account: () => null };
+  week.calendarsButton = new Element("button");
+  plugin.redraw = () => week.updateCalendarsButton();
+  await week.openCalendars();
+  const dialog = week.dialog;
+  const [, nav, panels] = dialog.children;
+  const [visibility, accounts] = panels.children;
+  const privacy = visibility.children[0].children[2].children[0];
+  assert.equal(privacy.checked, false);
+  for (const shown of [true, false]) {
+    privacy.checked = shown;
+    privacy.dispatch("change");
+    assert.equal(plugin.showPrivateTaskCalendars, shown);
+    assert.equal(week.calendarsButton.classList.contains("is-private-visible"), shown);
+  }
+  nav.children[0].dispatch("keydown", { key: "ArrowRight" });
+  assert.equal(accounts.hidden, false);
+  assert.equal(accounts.children[0].children[1].options.text, "Connect Zoho");
+  assert.equal(accounts.children[1].children.at(-1).children.at(-1).options.text, "Sign in with Google");
+  nav.children[1].dispatch("click");
+  assert.equal(accounts.children.length, 2);
+  assert.equal(week.dialog, dialog);
+});
+
+test("Accounts provides Google refresh and permission controls without loading visibility", () => {
+  const { plugin, week } = fixture();
+  plugin.google = { connected: () => true, canCreateEvents: () => false };
+  plugin.zoho = { account: () => null };
+  let refreshed = false;
+  plugin.reloadGoogle = () => { refreshed = true; };
+  week.openCalendars("accounts");
+  const dialog = week.dialog;
+  const [visibility, accounts] = dialog.children[2].children;
+  assert.equal(visibility.children.length, 0);
+  const google = accounts.children[1];
+  assert.deepEqual(google.children.at(-2).children.map(b => b.options.text), ["Enable Google write access", "Disconnect Google"]);
+  google.children.at(-1).children.at(-1).dispatch("click");
+  assert.equal(refreshed, true);
+  assert.equal(dialog.open, false);
+});
+
+test("Weather in calendar settings still finds, saves and clears a city", async () => {
+  const { plugin, week } = fixture();
+  plugin.schedule = calendar.readSchedule({});
+  const place = { label: "Barcelona", latitude: 41.39, longitude: 2.16 };
+  plugin.weather = { searchPlaces: async query => query === "Barcelona" ? [place] : [] };
+  plugin.saveWeatherLocation = async location => { plugin.weatherLocation = location; };
+  function openWeather() {
+    week.openSchedule();
+    const [, nav, panels] = week.dialog.children;
+    nav.children.at(-1).dispatch("click");
+    assert.equal(panels.children.at(-1).hidden, false);
+    return panels.children.at(-1).children.at(-1);
+  }
+  const form = openWeather();
+  const [field, results] = form.children;
+  results.querySelectorAll = () => results.children;
+  field.children[1].value = " Barcelona ";
+  await form.dispatch("submit");
+  await results.children[0].dispatch("click");
+  assert.equal(plugin.weatherLocation, place);
+  const actions = openWeather().children.at(-1);
+  await actions.children.find(b => b.options.text === "Turn off weather").dispatch("click");
+  assert.equal(plugin.weatherLocation, null);
 });
 
 test("calendar settings keep display preferences and time windows separate from schedule saves", async () => {
@@ -591,8 +672,8 @@ test("calendar settings keep display preferences and time windows separate from 
   week.openSchedule();
   const dialog = week.dialog;
   const [, nav, panels] = dialog.children;
-  assert.deepEqual(nav.children.map(tab => tab.options.text), ["Display", "Schedule", "Time windows", "Habits"]);
-  assert.deepEqual(panels.children.map(panel => panel.hidden), [true, false, true, true]);
+  assert.deepEqual(nav.children.map(tab => tab.options.text), ["Display", "Schedule", "Time windows", "Habits", "Weather"]);
+  assert.deepEqual(panels.children.map(panel => panel.hidden), [true, false, true, true, true]);
   nav.children[1].dispatch("keydown", { key: "ArrowLeft" });
   assert.equal(panels.children[0].hidden, false);
   assert.ok(panels.children[0].children.some(row => row.children[1]?.options.text === "Dim past events"));
