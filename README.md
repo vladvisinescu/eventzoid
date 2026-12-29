@@ -20,7 +20,7 @@ These are development builds. If the artifact has expired, [build from source](#
 Tap the four-square icon to switch between **Day**, **Week**, **Inbox**, **Memo**, **Projects** and **Contacts**.
 
 - **Day** opens on today’s journal. Tap the date to jump directly to another day.
-- **Week** scrolls continuously through local tasks and habits. Tap the month to jump, a date to open Day, or **+** to add a task. Check off a habit or task right in the agenda. Browsing Week leaves journals untouched.
+- **Week** scrolls continuously through local tasks and habits. Tap the month to jump, a date to open Day, or **+** to add a task. Check off a habit or task right in the agenda. Habits appear only for today and past dates in both Week and Day. Browsing Week leaves journals untouched.
 - **Inbox** keeps Upcoming and Tags handy. Tap a task to edit or use **…** to reschedule, organize subtasks and open linked notes. Return adds a new line in descriptions. Tap **Add** to save.
 - **Projects** lets you create, pin, edit and delete projects. Deleting a project keeps its tasks. Use **Contacts** to manage people and businesses.
 - **Memo** opens Markdown notes in Obsidian’s editor. Use Back to return to the list.

@@ -153,15 +153,15 @@ class DayView extends MarkdownView {
     this.allDayStatus = this.allDaySection.createEl("p", { cls: "eventzoid-muted", attr: { role: "status" } });
     this.allDayEvents = this.allDaySection.createDiv("eventzoid-day-event-list");
 
-    const routines = this.sections.createEl("section", { attr: { "aria-label": "Habits" } });
-    const routineBar = routines.createDiv("eventzoid-day-section-toolbar");
+    this.routineSection = this.sections.createEl("section", { attr: { "aria-label": "Habits" } });
+    const routineBar = this.routineSection.createDiv("eventzoid-day-section-toolbar");
     routineBar.createEl("h3", { text: "Habits" });
     const newHabit = routineBar.createEl("button", { cls: "eventzoid-cta is-compact", attr: { type: "button" } });
     setIcon(newHabit.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     newHabit.createSpan({ text: "New habit" });
     newHabit.addEventListener("click", () => this.openRoutineEditor(this.key));
-    this.routineStatus = routines.createEl("p", { cls: "eventzoid-muted", attr: { role: "status" } });
-    this.routines = routines.createDiv();
+    this.routineStatus = this.routineSection.createEl("p", { cls: "eventzoid-muted", attr: { role: "status" } });
+    this.routines = this.routineSection.createDiv();
 
     this.projectSection = this.sections.createEl("section", { attr: { "aria-label": "Projects" } });
     this.projectSection.hidden = true;
@@ -192,6 +192,12 @@ class DayView extends MarkdownView {
       }
     };
     for (const event of ["create", "modify", "delete", "rename"]) this.registerEvent(vault.on(event, update));
+    const win = this.contentEl.ownerDocument.defaultView;
+    this.registerInterval(win.setInterval(() => {
+      if (this.loadedDay === this.key && this.routineSection.hidden !== (this.key > this.plugin.habits.today())) {
+        this.refreshRoutines();
+      }
+    }, 30000));
   }
 
   async onClose() {
@@ -306,6 +312,12 @@ class DayView extends MarkdownView {
   async refreshRoutines() {
     const key = this.key;
     const id = ++this.routinesId;
+    this.routineSection.hidden = key > this.plugin.habits.today();
+    if (this.routineSection.hidden) {
+      this.routines.empty();
+      this.routineStatus.empty();
+      return;
+    }
     try {
       const entries = await this.plugin.habits.forDate(key);
       if (id !== this.routinesId) return;

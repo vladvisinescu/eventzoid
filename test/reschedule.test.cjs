@@ -176,6 +176,24 @@ test("Week lists habit slots by scheduled day and time with their check-in statu
   assert.equal(row.children.length, 0);
 });
 
+test("Week and manually paged 5 days reload habits at midnight without moving the date range", () => {
+  for (const fiveDay of [false, true]) {
+    const { week } = fixture();
+    week.fiveDay = fiveDay;
+    week.browseFrom = fiveDay ? "2026-12-07" : null;
+    const days = week.routineDays();
+    week.routinesAsOf = days[0];
+    week.updateToday = () => {};
+    let loads = 0;
+    week.reloadRoutines = () => { loads++; };
+    week.tick(calendar.civilDate(days[0]));
+    assert.equal(loads, 0);
+    week.tick(calendar.civilDate(days[1]));
+    assert.equal(loads, 1);
+    assert.deepEqual(week.routineDays(), days);
+  }
+});
+
 test("Week places inline habit chips over event spans without changing their lanes", () => {
   const { week } = fixture();
   const { timed } = week.columns[0];

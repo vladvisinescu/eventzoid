@@ -322,7 +322,10 @@ class EventZoidView extends ItemView {
     if (this.fiveDay && !this.browseFrom && !sameDay(today, this.anchor)) {
       this.applyRange({ ...this.getState(), day: dateKey(today) }, today);
       this.app.workspace.requestSaveLayout();
-    } else this.updateToday(today);
+    } else {
+      this.updateToday(today);
+      if (this.routinesAsOf && this.routinesAsOf !== dateKey(today)) this.reloadRoutines();
+    }
   }
 
   routineDays() {
@@ -331,6 +334,7 @@ class EventZoidView extends ItemView {
 
   async reloadRoutines() {
     const id = ++this.routineLoadId;
+    this.routinesAsOf = dateKey(new Date());
     try {
       const entries = await this.plugin.habits.forDates(this.routineDays());
       if (id !== this.routineLoadId) return;

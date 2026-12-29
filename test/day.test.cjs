@@ -209,6 +209,9 @@ test("Day lists timed and all-day tasks below Habits and manages them in place",
   };
   const view = new DayView({ app }, plugin);
   view.contentEl = new Element("div");
+  let tick;
+  view.contentEl.ownerDocument.defaultView = { setInterval(callback) { tick = callback; } };
+  view.registerInterval = () => {};
   view.registerEvent = () => {};
   await view.onOpen();
   const [dayTitle, previousDay, nextDay] = view.contentEl.children
@@ -297,6 +300,22 @@ test("Day lists timed and all-day tasks below Habits and manages them in place",
   assert.equal(late.taskDone, true);
   assert.equal(view.overdue.hidden, true);
   assert.equal(view.overdueRows.rows.length, 0);
+
+  let today = dayKey;
+  const reads = [];
+  plugin.habits = { today: () => today, async forDate(key) { reads.push(key); return []; } };
+  view.loadedDay = view.key = calendar.dateKey(after);
+  await view.refreshRoutines();
+  assert.equal(view.routineSection.hidden, true);
+  assert.deepEqual(reads, []);
+  today = view.key;
+  tick();
+  assert.equal(view.routineSection.hidden, false);
+  assert.deepEqual(reads, [today]);
+  view.loadedDay = view.key = yesterday;
+  await view.refreshRoutines();
+  assert.equal(view.routineSection.hidden, false);
+  assert.deepEqual(reads, [today, yesterday]);
 });
 
 test("Day notifies Week after loading another date and clearing the date on close", async () => {

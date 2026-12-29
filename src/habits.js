@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 const { randomUUID } = typeof identifiers === "undefined" ? require("node:crypto") : identifiers;
-const { civilDate, minutesOfDay, scheduledOn, recordCheckIn } = typeof calendar === "undefined" ? require("./calendar") : calendar;
+const { civilDate, dateKey, minutesOfDay, scheduledOn, recordCheckIn } = typeof calendar === "undefined" ? require("./calendar") : calendar;
 
 const HABITS_FOLDER = "EventZoid Habits";
 const ROUTINES_PATH = HABITS_FOLDER + "/routines.json";
@@ -175,6 +175,8 @@ class RoutineStore {
     this.writes = Promise.resolve();
   }
 
+  today() { return dateKey(new Date()); }
+
   async forDate(day) {
     const [entries] = await this.forDates([day]);
     return entries;
@@ -182,12 +184,16 @@ class RoutineStore {
 
   async forDates(days) {
     await this.writes;
+    const today = this.today();
+    const paths = days.map(logPath);
+    if (days.every(day => day > today)) return days.map(() => []);
+    // Keep the calendar's column indexes without reading or projecting future check-ins.
     const [definitions, ...logs] = await Promise.all([
       this.read(ROUTINES_PATH, EMPTY_ROUTINES, "routines"),
-      ...days.map((day) => this.read(logPath(day), { version: 1, date: day, checkIns: [] }, "checkIns")),
+      ...days.map((day, i) => day > today ? null : this.read(paths[i], { version: 1, date: day, checkIns: [] }, "checkIns")),
     ]);
     const windows = readWindows(definitions.windows);
-    return days.map((day, index) => occurrencesForDay(definitions.routines, logs[index].checkIns, day, windows));
+    return logs.map((log, i) => log ? occurrencesForDay(definitions.routines, log.checkIns, days[i], windows) : []);
   }
 
   affectsDate(path, day) { return path === ROUTINES_PATH || path === logPath(day); }
@@ -318,9 +324,12 @@ class RoutineStore {
     const { routineId, slotId } = occurrence;
     if (checkedAt !== null && !Number.isFinite(Date.parse(checkedAt))) throw new Error("Invalid check-in time.");
     const path = logPath(day);
-    return this.queue(() => this.update(path, LOGS_FOLDER, { version: 1, date: day, checkIns: [] }, "checkIns", (data) => {
-      return { ...data, checkIns: recordCheckIn(data.checkIns, { routineId, slotId }, checkedAt) };
-    }, checkedAt !== null));
+    return this.queue(() => {
+      if (day > this.today()) throw new Error("Habits can only be checked off for today or earlier.");
+      return this.update(path, LOGS_FOLDER, { version: 1, date: day, checkIns: [] }, "checkIns", (data) => {
+        return { ...data, checkIns: recordCheckIn(data.checkIns, { routineId, slotId }, checkedAt) };
+      }, checkedAt !== null);
+    });
   }
 }
 

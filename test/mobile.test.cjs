@@ -68,6 +68,7 @@ test("mobile creates the first task list, edits and checks tasks, and records ha
   assert.equal(plugin.taggedTasks("phone").length, 1);
   await plugin.updateLocalEvent(event, null, record => ({ ...record, projectId: "p", contactId: "c" }));
   const day = "2026-12-07";
+  plugin.habits.today = () => day;
   await plugin.saveShadow(event, "series", { title: "Scheduled", start: day, end: day, allDay: true },
     { type: "none", weekdays: [], until: "" }, { calendarId, snapshot: plugin.taskStore.entries.get(event.shadowId).editableRecord });
   const saved = plugin.taskStore.entries.get(event.shadowId).editableRecord;
@@ -337,6 +338,7 @@ test("a stale full editor cannot overwrite Markdown changes or move a task back"
 test("Week combines scheduled local tasks with habit slots, respecting visibility, repeats and midnight", async () => {
   const { plugin, views, files } = await mobile();
   const day = "2026-12-07";
+  plugin.habits.today = () => day;
   const calendarId = await plugin.taskStore.create("Work", "#459F9A");
   await plugin.refreshTaskCalendars();
   await plugin.createTask({ title: "Overnight", start: day + "T23:45", end: "2026-12-08T01:00", allDay: false }, { calendarId });
@@ -344,7 +346,7 @@ test("Week combines scheduled local tasks with habit slots, respecting visibilit
     { calendarId, repeat: { type: "daily", until: "2026-12-09", weekdays: [] } });
   await plugin.createTask({ title: "Inbox", start: null, end: null, allDay: false }, { calendarId });
   await plugin.habits.add({ name: "Read", weekdays: [0], day, slots: [{ time: "15:00" }, { window: "morning" }] });
-  await plugin.habits.add({ name: "Walk", weekdays: [0], day, slots: [{ time: null }] });
+  await plugin.habits.add({ name: "Walk", weekdays: [0, 1], day, slots: [{ time: null }] });
   const view = views.get("eventzoid-week")({ app: plugin.app });
   // Exercise the packaged view's range calculation independently of Obsidian UI.
   view.center = new Date(2026, 11, 7);
@@ -360,6 +362,9 @@ test("Week combines scheduled local tasks with habit slots, respecting visibilit
   assert.equal(mon[1].timing, "Morning");
   assert.equal(tue[1].event.noteKey, mon[3].event.noteKey);
   assert.equal(tue[1].timing, "Continues – 01:00");
+  assert.equal(tue.some(row => row.habit), false);
+  plugin.habits.today = () => "2026-12-08";
+  assert.equal((await read())[1].at(-1).title, "Walk");
   await plugin.setTaskChecked(tue[0].event.shadowId, true, tue[0].event.occurrence);
   await plugin.habits.setChecked(day, mon[2].habit, "2026-12-07T15:00:00Z");
   const [first, second, third] = await read();

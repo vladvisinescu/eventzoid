@@ -87,7 +87,7 @@ class MobileAgenda extends ItemView {
     for (const event of ["create", "modify", "delete", "rename"]) this.registerEvent(this.app.vault.on(event, update));
     const win = this.contentEl.ownerDocument.defaultView;
     this.registerInterval(win.setInterval(() => {
-      if (this.today !== dateKey(new Date())) this.render();
+      if (this.habitsAsOf !== dateKey(new Date())) this.loadHabits();
     }, 60000));
     this.observer = new win.ResizeObserver(() => {
       if (this.scroller?.clientHeight && this.deferredAnchor) this.restore(this.deferredAnchor);
@@ -112,6 +112,7 @@ class MobileAgenda extends ItemView {
 
   async loadHabits() {
     const request = ++this.request;
+    this.habitsAsOf = dateKey(new Date());
     const keys = this.days.map(day => day.key);
     try {
       const entries = await this.plugin.habits.forDates(keys);

@@ -117,7 +117,7 @@ Use **Calendar settings → Display → Habit placement** in Week to choose **Da
 
 Use the pencil on a habit row to rename the habit, change its label, weekdays, or timing, or to archive or delete it. **Calendar settings → Habits** lists all available habits with individual **Edit**, **Archive** and **Delete** buttons. Schedule edits start on the selected date and apply until the next existing schedule change. **Archive** stops the habit from the selected date and keeps earlier days and their check-ins. **Delete** permanently removes the habit and all its check-ins from every day. To delete an archived habit, open a day from before it was archived.
 
-Checking a habit slot records the date and time you clicked. Unchecking clears that timestamp, and checking again saves a fresh one. Habit definitions live in `EventZoid Habits/routines.json`, with a separate log per tracked date in `EventZoid Habits/Logs/`.
+Habits appear for today and past dates. Each new day's habits become available at local midnight, including slots scheduled for later that day. Checking a habit slot records the date and time you clicked. Unchecking clears that timestamp, and checking again saves a fresh one. Habit definitions live in `EventZoid Habits/routines.json`, with a separate log per tracked date in `EventZoid Habits/Logs/`.
 
 ## Projects
 

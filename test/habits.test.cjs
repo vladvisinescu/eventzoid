@@ -27,8 +27,40 @@ function routineFixture() {
     },
     async process(file, change) { file.content = change(file.content); },
   };
-  return { files, store: new RoutineStore(vault, async () => {}) };
+  const store = new RoutineStore(vault, async () => {});
+  store.today = () => "2026-12-31";
+  return { files, store };
 }
+
+test("future slots stay hidden and read-only until their local day, preserving check-ins and calendar positions", async () => {
+  const { store, files } = routineFixture();
+  const wednesday = "2026-12-09";
+  await store.add({ ...habit, weekdays: [0, 1, 2], slots: [{ time: "23:59" }, { window: "night" }] });
+  store.today = () => tuesday;
+  const [future, today, past] = await store.forDates([wednesday, tuesday, monday]);
+  assert.deepEqual(future, []);
+  assert.equal(today.length, 2);
+  assert.equal(past.length, 2);
+  const click = "2026-12-08T08:00:00Z";
+  await store.setChecked(monday, past[0], click);
+  await store.setChecked(tuesday, today[1], click);
+  await assert.rejects(store.setChecked(wednesday, today[0], click), /today or earlier/);
+  const path = "EventZoid Habits/Logs/" + wednesday + ".json";
+  assert.equal(files.has(path), false);
+  assert.equal((await store.forDate(monday))[0].checkedAt, click);
+  assert.equal((await store.forDate(tuesday))[1].checkedAt, click);
+
+  store.today = () => wednesday;
+  const [slot] = await store.forDate(wednesday);
+  await store.setChecked(wednesday, slot, click);
+  const original = files.get(path).content;
+  store.today = () => tuesday;
+  assert.deepEqual(await store.forDate(wednesday), []);
+  await assert.rejects(store.setChecked(wednesday, slot, null), /today or earlier/);
+  assert.equal(files.get(path).content, original);
+  store.today = () => wednesday;
+  assert.equal((await store.forDate(wednesday))[0].checkedAt, click);
+});
 
 test("schedule revisions preserve historical days and habit slots have distinct identities", async () => {
   const { store, files } = routineFixture();
