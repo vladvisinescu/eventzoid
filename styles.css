@@ -3375,7 +3375,8 @@ button.eventzoid-day-task-toggle[aria-expanded="false"]:hover {
 }
 
 /* The editor already stacks its header items. Give Reading view the same layout. */
-.eventzoid-scratch .markdown-preview-sizer > .mod-header:not(.markdown-embed *) {
+:is(.eventzoid-scratch, .workspace-leaf-content[data-type="markdown"])
+  .markdown-preview-sizer > .mod-header:not(.markdown-embed *) {
   display: flex;
   flex-direction: column;
 }
@@ -3390,8 +3391,9 @@ button.eventzoid-day-task-toggle[aria-expanded="false"]:hover {
   padding-block-start: 8px;
 }
 
-/* Keep the native toggle and fields together, above the memo title. */
-body:not(.no-properties) .eventzoid-scratch :is(.cm-sizer, .mod-header):not(.markdown-embed *) > .metadata-container {
+/* Keep the native toggle and fields together above note and Memo titles. */
+body:not(.no-properties) :is(.eventzoid-scratch, .workspace-leaf-content[data-type="markdown"])
+  :is(.cm-sizer, .mod-header):not(.markdown-embed *) > .metadata-container {
   order: -1;
   margin-block-end: 12px;
   padding-block-start: 0;

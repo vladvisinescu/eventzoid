@@ -198,7 +198,7 @@ Run **EventZoid: Open Contacts** or click the contact card on the ribbon. Choose
 
 ## Note properties
 
-With EventZoid enabled, regular Markdown notes and memos open with **Properties** collapsed. Click **Properties** to expand it. Switching focus or resizing the pane leaves it open until you load another note. Obsidian and your theme still control whether the heading is visible.
+Regular Markdown notes and memos open with **Properties** collapsed above the note title in Live Preview and Reading view. Click **Properties** to expand it. Switching focus or resizing the pane leaves it open until you load another note. Obsidian and your theme still control whether the heading is visible.
 
 ## Memo
 
