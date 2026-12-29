@@ -441,7 +441,7 @@ test("event notes open in a right split and closing details leaves the note tabs
   assert.equal(first.view.file, file);
   assert.equal(weekInspector.panel.hidden, false);
 
-  await find(weekInspector.panel, (element) => element.textContent === "New note").click();
+  await find(weekInspector.panel, (element) => element.attributes?.["aria-label"] === "New note · Event notes").click();
   const [, second] = plugin.app.workspace.getLeavesOfType("markdown");
   assert.deepEqual(actions.slice(-2), [["tab", first, "tab"], ["reveal", second]]);
   assert.equal(second.parent, first.parent);
@@ -506,7 +506,10 @@ test("renaming a new recurring event note keeps it in its sidebar list before th
       assert.ok(content.includes(`eventzoid-type: "${type}"`));
       return created;
     };
-    await find(section(), (element) => element.textContent === "+ Note").click();
+    const add = find(section(), (element) => element.attributes?.["aria-label"] === "New note · " + title);
+    assert.equal(add.children[0].attributes["aria-hidden"], "true");
+    assert.equal(add.children[1].textContent, "Note");
+    await add.click();
     assert.ok(find(section(), (element) => element.className === "eventzoid-sidebar-note-name" &&
       element.textContent === "Untitled note"));
 
@@ -526,7 +529,7 @@ test("renaming a new recurring event note keeps it in its sidebar list before th
   }
 });
 
-test("task details show nested subtasks after notes and a muted New note button", async () => {
+test("task details show nested subtasks after notes and a primary New note button", async () => {
   const { plugin, week } = fixture();
   plugin.notesFor = () => [];
   plugin.taskVisibility = {};

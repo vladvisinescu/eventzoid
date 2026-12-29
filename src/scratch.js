@@ -48,7 +48,7 @@ class ScratchView extends MarkdownView {
     const toolbar = this.contentEl.createDiv("eventzoid-scratch-toolbar");
     toolbar.createEl("h2", { cls: "eventzoid-view-title", text: this.getDisplayText() });
     this.mapButton = toolbar.createEl("button", {
-      cls: "eventzoid-cta eventzoid-map-toggle",
+      cls: "eventzoid-cta is-secondary eventzoid-map-toggle",
       attr: { type: "button", title: "Toggle live mind map for this memo", "aria-pressed": "false" },
     });
     setIcon(this.mapButton.createSpan({ attr: { "aria-hidden": "true" } }), "network");
@@ -544,8 +544,8 @@ class MobileMemoView extends ItemView {
     const toolbar = this.contentEl.createDiv("eventzoid-day-section-toolbar");
     this.plugin.mobileMenu(toolbar, "Memo");
     toolbar.createEl("h3", { text: "Memo" });
-    this.newButton = toolbar.createEl("button", { cls: "eventzoid-cta is-compact", attr: { type: "button" } });
-    setIcon(this.newButton.createSpan(), "plus");
+    this.newButton = toolbar.createEl("button", { cls: "eventzoid-cta is-compact", attr: { type: "button", "aria-label": "New memo" } });
+    setIcon(this.newButton.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     this.newButton.createSpan({ text: "New memo" });
     this.newButton.addEventListener("click", () => this.createNote());
     const body = this.contentEl.createDiv("eventzoid-inbox-scroll");

@@ -48,7 +48,7 @@ class InboxView extends ItemView {
     });
     [this.inboxPanel, this.upcomingPanel, this.tagPanel] = this.tabs.map(({ panel }) => panel);
     if (this.plugin.mobile) {
-      const day = toolbar.createEl("button", { text: "Day", cls: "eventzoid-cta is-compact", attr: { type: "button" } });
+      const day = toolbar.createEl("button", { text: "Day", cls: "eventzoid-cta is-compact is-secondary", attr: { type: "button" } });
       day.addEventListener("click", () => this.plugin.openDay());
     }
     this.newTaskButton = toolbar.createEl("button", { cls: "eventzoid-cta is-compact", attr: { type: "button", "aria-label": "New task" } });

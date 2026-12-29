@@ -128,7 +128,7 @@ class EventZoidView extends ItemView {
 
     const actions = toolbar.createDiv("eventzoid-controls eventzoid-actions");
     const addEvent = actions.createEl("button", {
-      cls: "eventzoid-icon-button eventzoid-add-event", attr: { type: "button", "aria-haspopup": "dialog" },
+      cls: "eventzoid-cta is-compact eventzoid-add-event", attr: { type: "button", "aria-haspopup": "dialog" },
     });
     setIcon(addEvent.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     addEvent.createSpan({ text: "Add event" });
@@ -2043,12 +2043,8 @@ class EventInspector {
       cls: "eventzoid-cta",
       attr: { type: "button", "aria-label": "New note · " + title },
     });
-    if (this.event.taskCalendarId) {
-      setIcon(add.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
-      add.createSpan({ text: recurring ? "Note" : "New note" });
-    } else {
-      add.setText(recurring ? "+ Note" : "New note");
-    }
+    setIcon(add.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
+    add.createSpan({ text: recurring ? "Note" : "New note" });
     add.disabled = this.creating;
     add.addEventListener("click", async () => {
       if (this.creating) return;

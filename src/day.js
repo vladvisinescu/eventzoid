@@ -117,7 +117,7 @@ class DayView extends MarkdownView {
     dates.createEl("button", { text: "Today", attr: { type: "button" } })
       .addEventListener("click", () => this.go(dateKey(new Date())));
     if (this.plugin.mobile) {
-      this.newButton = dates.createEl("button", { text: "Inbox", cls: "eventzoid-cta", attr: { type: "button" } });
+      this.newButton = dates.createEl("button", { text: "Inbox", cls: "eventzoid-cta is-secondary", attr: { type: "button" } });
       this.newButton.addEventListener("click", () => this.plugin.openInbox());
       this.plugin.mobileMenu(dates, "Day");
     } else {

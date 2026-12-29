@@ -141,46 +141,52 @@ body {
 }
 
 button.eventzoid-cta {
+  --cta-fill: var(--eventzoid-cta-accent);
+  --cta-hover: var(--interactive-accent-hover);
+  --cta-ink: var(--text-on-accent);
+  align-items: center;
+  background: var(--cta-fill);
+  border: 0;
   border-radius: var(--button-radius, 6px);
+  box-shadow: none;
   box-sizing: border-box;
+  color: var(--cta-ink);
+  display: inline-flex;
   font-size: var(--font-ui-small, 13px);
+  font-weight: 600;
+  gap: 4px;
   height: var(--input-height, 30px);
+  justify-content: center;
+  line-height: 1;
   margin: 0;
   min-height: 0;
   padding: 0 12px;
-}
-
-button.eventzoid-cta {
-  --cta-icon: 14px;
-  align-items: center;
-  background: var(--eventzoid-muted-fill);
-  border: 0;
-  box-shadow: none;
-  color: var(--eventzoid-muted-ink);
-  display: inline-flex;
-  font-weight: var(--font-medium, 500);
-  gap: 5px;
-  justify-content: center;
   white-space: nowrap;
 
   &[hidden] { display: none; }
 
+  &.is-secondary {
+    --cta-fill: var(--eventzoid-muted-fill);
+    --cta-hover: var(--eventzoid-muted-hover);
+    --cta-ink: var(--eventzoid-muted-ink);
+    font-weight: var(--font-medium, 500);
+  }
+
   &.is-compact {
-    --cta-icon: 13px;
     border-radius: 5px;
     font-size: 12px;
-    gap: 4px;
     height: 24px;
     padding-inline: 8px;
   }
 
-  & > [aria-hidden="true"] { display: flex; }
-  & svg { height: var(--cta-icon); width: var(--cta-icon); }
+  &.is-compact:has(> [aria-hidden="true"]) { padding-inline: 7px 9px; }
+  & > [aria-hidden="true"] { display: flex; flex: none; }
+  & svg { width: 14px; height: 14px; stroke-width: 2.4; }
 
   &:is(:hover, :focus-visible, :active, .mobile-tap):not(:disabled) {
-    background: var(--eventzoid-muted-hover);
+    background: var(--cta-hover);
     box-shadow: none;
-    color: var(--eventzoid-muted-ink);
+    color: var(--cta-ink);
     transform: none;
   }
 
@@ -193,24 +199,6 @@ button.eventzoid-cta {
 .eventzoid-controls .eventzoid-icon-button {
   padding: 0 5px;
   min-width: 23px;
-}
-
-.eventzoid-controls button.eventzoid-add-event {
-  background: var(--eventzoid-cta-accent);
-  color: var(--text-on-accent);
-  font-weight: 600;
-  gap: 4px;
-  line-height: 1;
-  padding-inline: 7px 9px;
-
-  & > [aria-hidden="true"] { display: flex; }
-  & svg { width: 14px; height: 14px; stroke-width: 2.4; }
-
-  &:hover { background: var(--interactive-accent-hover); }
-  &:focus-visible {
-    outline: 2px solid var(--eventzoid-cta-accent);
-    outline-offset: 2px;
-  }
 }
 
 .eventzoid-icon-button svg {
@@ -2167,7 +2155,10 @@ button.eventzoid-description-action:is(:hover, :focus-visible) {
 }
 
 @container eventzoid-inbox (max-width: 260px) {
-  .eventzoid-inbox-view > .eventzoid-day-section-toolbar .eventzoid-cta span:last-child { display: none; }
+  .eventzoid-inbox-view > .eventzoid-day-section-toolbar .eventzoid-cta {
+    padding-inline: 8px;
+    & span:last-child { display: none; }
+  }
 }
 
 .eventzoid-inbox-view:has(> .eventzoid-event-inspector:not([hidden])) > .eventzoid-inbox-scroll {
@@ -4965,8 +4956,9 @@ body.is-mobile .eventzoid-inbox-tabs button {
 
 body.is-mobile .eventzoid-day-view .eventzoid-cta { min-height: 36px; }
 body.is-mobile .eventzoid-day-view button[hidden] { display: none; }
-body.is-mobile .eventzoid-inbox-view > .eventzoid-day-section-toolbar button[aria-label="New task"] span:last-child {
-  display: none;
+body.is-mobile .eventzoid-inbox-view > .eventzoid-day-section-toolbar button[aria-label="New task"] {
+  padding-inline: 8px;
+  & span:last-child { display: none; }
 }
 body.is-mobile .eventzoid-day-date-controls { width: 100%; }
 body.is-mobile .eventzoid-day-view .eventzoid-day-task-surface:has(> .eventzoid-day-task-actions) {

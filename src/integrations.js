@@ -93,11 +93,11 @@ class TodoistView extends ItemView {
         button(form, "Disconnect", () => {
           this.client.disconnect();
           this.plugin.refreshTodoist();
-        });
-        button(form, "Back to tasks", () => { this.settings = false; this.render(); });
+        }).addClass("is-secondary");
+        button(form, "Back to tasks", () => { this.settings = false; this.render(); }).addClass("is-secondary");
       } else {
         form.createEl("p", { text: "Use your personal Todoist API token. It stays in Obsidian’s secret storage." });
-        button(form, "Open Todoist API settings", () => external("https://app.todoist.com/app/settings/integrations"));
+        button(form, "Open Todoist API settings", () => external("https://app.todoist.com/app/settings/integrations")).addClass("is-secondary");
         const token = field(form, "API token");
         const submit = form.createEl("button", { cls: "eventzoid-cta", text: "Connect Todoist", attr: { type: "submit" } });
         const status = form.createDiv({ cls: "eventzoid-form-status", attr: { role: "status" } });
@@ -177,7 +177,7 @@ class ZohoModal extends Modal {
     const form = root.createEl("form", { cls: "eventzoid-connection" });
     const region = form.createEl("select", { attr: { "aria-label": "Zoho data centre" } });
     for (const [value, name] of Object.entries(REGIONS)) region.createEl("option", { text: name + " · zoho." + value, attr: { value } });
-    button(form, "Open Zoho API Console", () => external("https://api-console.zoho." + region.value + "/"));
+    button(form, "Open Zoho API Console", () => external("https://api-console.zoho." + region.value + "/")).addClass("is-secondary");
     const client = field(form, "Client ID", "text");
     const secret = field(form, "Client secret");
     const code = field(form, "One-time authorization code");
