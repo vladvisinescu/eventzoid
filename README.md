@@ -196,6 +196,10 @@ Run **EventZoid: Open Contacts** or click the contact card on the ribbon. Choose
 - Create a task on a contact’s page to link it automatically. After you save your first contact, **Contact** also appears in the task composer and editor. One task can link to both a contact and a project. A recurring task shares its contact across occurrences.
 - Contact details live in the vault’s EventZoid plugin data. Managed tasks store only the contact ID. Deleting a contact leaves its tasks and their project assignments intact.
 
+## Note properties
+
+With EventZoid enabled, regular Markdown notes and memos open with **Properties** collapsed. Click **Properties** to expand it. Switching focus or resizing the pane leaves it open until you load another note. Obsidian and your theme still control whether the heading is visible.
+
 ## Memo
 
 Run **EventZoid: Open Memo** or use the Memo ribbon icon. Memo opens the most recently edited item beside a list grouped by day of last edit. Click a memo to open its tab. Middle-click a tab or use its close button to close it. **New memo** creates an ordinary Markdown file in `EventZoid Scratch/` and opens it in a Memo tab. Use the calendar ribbon icon or **EventZoid: Open week view** to return to the calendar.

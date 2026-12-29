@@ -2252,6 +2252,7 @@ module.exports = class EventZoidPlugin extends Plugin {
     this.app.workspace.onLayoutReady(() => {
       if (this.stopped) return;
       this.app.workspace.detachLeavesOfType(LEGACY_NOTES_VIEW_TYPE);
+      this.collapsePropertiesOnOpen();
       const files = this.app.vault.getMarkdownFiles();
       for (const file of files) this.indexNote(file);
       // Bound concurrent reads when opening a large vault.
@@ -2468,6 +2469,32 @@ module.exports = class EventZoidPlugin extends Plugin {
     if (root === workspace.rootSplit) workspace.iterateRootLeaves(consider);
     else workspace.iterateAllLeaves(consider);
     return nearest;
+  }
+
+  collapsePropertiesOnOpen() {
+    const { workspace } = this.app;
+    // A view can load many notes. Leave a manually expanded drawer alone
+    // when the same note regains focus or its pane changes size.
+    const opened = new WeakMap();
+    const update = () => {
+      for (const type of ["markdown", SCRATCH_VIEW_TYPE]) {
+        for (const { view } of workspace.getLeavesOfType(type)) {
+          if (!(view instanceof MarkdownView)) continue;
+          // A new pane can fire file-open before Obsidian restores its folds.
+          // The layout event runs again once the note data is loaded.
+          if (!view.file || view.data == null) {
+            opened.delete(view);
+            continue;
+          }
+          if (opened.get(view) === view.file) continue;
+          opened.set(view, view.file);
+          view.metadataEditor?.setCollapse?.(true);
+        }
+      }
+    };
+    this.registerEvent(workspace.on("file-open", update));
+    this.registerEvent(workspace.on("layout-change", update));
+    update();
   }
 
   async openNoteBeside(file, origin, isNew, { newTab = false } = {}) {

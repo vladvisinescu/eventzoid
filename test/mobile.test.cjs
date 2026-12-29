@@ -25,7 +25,7 @@ async function mobile() {
   };
   class Plugin {
     app = { vault, metadataCache: { on() {} }, workspace: {
-      onLayoutReady(start) { this.ready = start; }, detachLeavesOfType() {}, getLeavesOfType: () => [],
+      on() {}, onLayoutReady(start) { this.ready = start; }, detachLeavesOfType() {}, getLeavesOfType: () => [],
     } };
     registerView(id, create) { views.set(id, create); }
     addCommand(command) { commands.set(command.id, command); }

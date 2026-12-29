@@ -3384,10 +3384,17 @@ button.eventzoid-day-task-toggle[aria-expanded="false"]:hover {
   margin-block-end: 0.35em;
 }
 
+/* Bring the memo header closer to its tabs without changing the writing margins. */
+.eventzoid-scratch > .markdown-source-view.show-properties > .cm-editor > .cm-scroller,
+.eventzoid-scratch > .markdown-reading-view > .markdown-preview-view.show-properties {
+  padding-block-start: 8px;
+}
+
 /* Keep the native toggle and fields together, above the memo title. */
 body:not(.no-properties) .eventzoid-scratch :is(.cm-sizer, .mod-header):not(.markdown-embed *) > .metadata-container {
   order: -1;
   margin-block-end: 12px;
+  padding-block-start: 0;
 
   &.is-collapsed {
     margin-block-end: 2px;
@@ -3395,21 +3402,31 @@ body:not(.no-properties) .eventzoid-scratch :is(.cm-sizer, .mod-header):not(.mar
 
   & .metadata-properties-heading {
     align-items: center;
-    block-size: 20px;
+    block-size: 24px;
+    border-radius: 5px;
     color: var(--text-muted);
+    cursor: pointer;
     display: flex;
     gap: 5px;
     inline-size: fit-content;
     inset: auto;
     margin: 0;
-    padding: 0;
+    margin-inline-start: -2px;
+    padding: 0 6px;
     position: relative;
+
+    &:is(:hover, :focus-visible) {
+      background: var(--background-modifier-hover);
+      color: var(--text-normal);
+    }
 
     & .collapse-indicator {
       color: inherit;
       opacity: 1;
       padding: 0;
       position: static;
+      /* Align the chevron with the letterforms, preserving Obsidian's SVG rotation. */
+      translate: 0 -1px;
 
       & svg {
         color: inherit;
