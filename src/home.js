@@ -30,7 +30,8 @@ class HomeView extends ItemView {
     this.scroller = this.contentEl.createDiv("eventzoid-home-scroll");
     const page = this.scroller.createDiv("eventzoid-home-page");
     const header = page.createDiv("eventzoid-home-header");
-    this.date = header.createEl("h2");
+    header.createEl("h2", { cls: "eventzoid-view-title", text: this.getDisplayText() });
+    this.date = header.createSpan({ cls: "eventzoid-home-date" });
     button(header, "Brain dump", () => this.plugin.openBrainDump(), "eventzoid-cta", "plus");
     this.body = page.createDiv("eventzoid-home-body");
     const change = (file, old) => {

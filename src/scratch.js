@@ -46,6 +46,7 @@ class ScratchView extends MarkdownView {
     this.contentEl.addClass("eventzoid-scratch");
 
     const toolbar = this.contentEl.createDiv("eventzoid-scratch-toolbar");
+    toolbar.createEl("h2", { cls: "eventzoid-view-title", text: this.getDisplayText() });
     this.mapButton = toolbar.createEl("button", {
       cls: "eventzoid-cta eventzoid-map-toggle",
       attr: { type: "button", title: "Toggle live mind map for this memo", "aria-pressed": "false" },
@@ -66,6 +67,8 @@ class ScratchView extends MarkdownView {
     });
     this.mapPanel.hidden = true;
     const actions = toolbar.createDiv("eventzoid-scratch-actions");
+    // Keep Obsidian's native Reading / Editing toggle available without the pane header.
+    if (this.modeButtonEl) actions.appendChild(this.modeButtonEl);
     this.newCanvasButton = actions.createEl("button", {
       cls: "eventzoid-cta", attr: { type: "button" },
     });

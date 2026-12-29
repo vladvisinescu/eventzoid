@@ -202,6 +202,8 @@ Regular Markdown notes and memos open with **Properties** collapsed above the no
 
 ## Memo
 
+On desktop, the **Memo** toolbar includes the **Mind map** button and Obsidian’s Reading and Editing view switch for Markdown memos.
+
 Run **EventZoid: Open Memo** or use the Memo ribbon icon. Memo opens the most recently edited item beside a list grouped by day of last edit. Click a memo to open its tab. Middle-click a tab or use its close button to close it. **New memo** creates an ordinary Markdown file in `EventZoid Scratch/` and opens it in a Memo tab. Use the calendar ribbon icon or **EventZoid: Open week view** to return to the calendar.
 
 To make your New note shortcut open Memo from anywhere in the vault, move the binding from Obsidian’s **Create new note** to **EventZoid: New memo** in **Settings → Hotkeys**.

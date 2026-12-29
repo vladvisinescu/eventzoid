@@ -108,6 +108,7 @@ class DayView extends MarkdownView {
     const main = this.contentEl.createDiv("eventzoid-day-main");
     const toolbar = main.createDiv("eventzoid-day-toolbar");
     const dates = toolbar.createDiv("eventzoid-day-date-controls");
+    dates.createEl("h2", { cls: "eventzoid-view-title", text: "Day" });
     for (const [label, icon, offset] of [["Previous day", "chevron-left", -1], ["Next day", "chevron-right", 1]]) {
       const button = dates.createEl("button", { attr: { type: "button", "aria-label": label, title: label } });
       setIcon(button, icon);

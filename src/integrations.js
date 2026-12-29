@@ -40,6 +40,7 @@ class TodoistView extends ItemView {
     this.contentEl.empty();
     this.contentEl.addClass("eventzoid-todoist");
     const toolbar = this.contentEl.createDiv("eventzoid-todoist-toolbar");
+    toolbar.createEl("h2", { cls: "eventzoid-view-title", text: this.getDisplayText() });
     const tabs = toolbar.createDiv({ cls: "eventzoid-inbox-tabs", attr: { role: "group", "aria-label": "Filter Todoist tasks" } });
     this.tabs = filters.map(name => {
       const tab = tabs.createEl("button", { text: name, attr: { type: "button" } });

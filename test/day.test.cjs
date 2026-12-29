@@ -211,6 +211,11 @@ test("Day lists timed and all-day tasks below Habits and manages them in place",
   view.contentEl = new Element("div");
   view.registerEvent = () => {};
   await view.onOpen();
+  const [dayTitle, previousDay, nextDay] = view.contentEl.children
+    .find(el => el.options.cls === "eventzoid-day-main").children[0].children[0].children;
+  assert.equal(dayTitle.options.text, "Day");
+  assert.equal(previousDay.options.attr["aria-label"], "Previous day");
+  assert.equal(nextDay.options.attr["aria-label"], "Next day");
   view.loadedDay = view.key = dayKey;
   view.renderAllDayEvents();
   const sections = view.sections.children.map(({ options }) => options.attr["aria-label"]);
