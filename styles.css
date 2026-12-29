@@ -3394,27 +3394,38 @@ button.eventzoid-day-task-toggle[aria-expanded="false"]:hover {
 /* Keep the native toggle and fields together above note and Memo titles. */
 body:not(.no-properties) :is(.eventzoid-scratch, .workspace-leaf-content[data-type="markdown"])
   :is(.cm-sizer, .mod-header):not(.markdown-embed *) > .metadata-container {
+  --metadata-label-font: var(--font-interface);
+  --metadata-input-font: var(--font-interface);
+  --metadata-label-font-size: var(--font-ui-small);
+  --metadata-input-font-size: var(--font-ui-small);
+  --metadata-gap: 2px;
   order: -1;
-  margin-block-end: 12px;
-  padding-block-start: 0;
+  margin-block-end: 16px;
+  padding: 5px 8px;
+  border-radius: var(--radius-m);
+  background-color: color-mix(in srgb, var(--text-normal) 4%, transparent);
 
   &.is-collapsed {
-    margin-block-end: 2px;
+    background-color: transparent;
+    margin-block-end: 1px;
   }
 
-  & .metadata-properties-heading {
+  & :is(.metadata-properties-heading, .metadata-add-button) {
     align-items: center;
-    block-size: 24px;
+    min-block-size: 28px;
+    block-size: auto;
     border-radius: 5px;
     color: var(--text-muted);
     cursor: pointer;
     display: flex;
-    gap: 5px;
+    font-family: var(--font-interface);
+    font-size: var(--font-ui-small);
+    gap: 8px;
     inline-size: fit-content;
     inset: auto;
     margin: 0;
-    margin-inline-start: -2px;
-    padding: 0 6px;
+    padding: 0;
+    padding-inline-end: 8px;
     position: relative;
 
     &:is(:hover, :focus-visible) {
@@ -3422,28 +3433,53 @@ body:not(.no-properties) :is(.eventzoid-scratch, .workspace-leaf-content[data-ty
       color: var(--text-normal);
     }
 
-    & .collapse-indicator {
+    & :is(.collapse-indicator, .text-button-icon) {
       color: inherit;
       opacity: 1;
-      padding: 0;
       position: static;
-      /* Align the chevron with the letterforms, preserving Obsidian's SVG rotation. */
-      translate: 0 -1px;
-
-      & svg {
-        color: inherit;
-      }
     }
+  }
 
-    & .metadata-properties-title {
-      block-size: auto;
-      clip-path: none;
+  & .metadata-properties-title {
+    block-size: auto;
+    clip-path: none;
+    color: inherit;
+    font-size: inherit;
+    font-weight: 600;
+    inline-size: auto;
+    overflow: visible;
+    position: static;
+  }
+
+  & :is(.collapse-indicator, .metadata-property-icon, .text-button-icon) {
+    display: flex;
+    align-items: center;
+    flex: 0 0 20px;
+    justify-content: center;
+    padding: 0;
+
+    & svg {
       color: inherit;
-      font-size: var(--font-ui-smaller);
-      inline-size: auto;
-      overflow: visible;
-      position: static;
+      margin: 0;
     }
+  }
+
+  /* The shared icon column replaces Obsidian's leading spacer. */
+  & .metadata-property-icon::before {
+    content: none;
+  }
+
+  & .metadata-property-key-input {
+    padding-inline-start: 8px;
+  }
+
+  & :is(.metadata-property-icon, .metadata-add-button) svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  & .metadata-add-button .text-button-label {
+    padding: 0;
   }
 }
 
