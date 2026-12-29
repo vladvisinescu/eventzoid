@@ -20,13 +20,13 @@ Use disposable vaults and test accounts. Include the minimum supported Obsidian 
 | Desktop upgrade | Upgrade a populated 0.10.x test vault without replacing plugin data. Check journal text, notes, habits, tasks, private visibility, projects, contacts, settings and workspace tabs. Restore a layout containing the retired panel. Verify sibling tabs and saved layouts survive. |
 | Desktop tools | Check Brain dump, Memo, mind maps, Canvas, Home, workspaces, theme contrast and a pop-out window. Test offline startup and verify no unexpected connections. |
 | Opt-in integrations | Check Google read, write consent, refresh and disconnect. Check Zoho read-only, Todoist completion and weather. Confirm missing credentials and unavailable services leave local work usable. |
-| Phone | Test a physical device. Open Day, write a journal, check a habit, use Inbox and Upcoming, edit a project and contact, and reopen a memo. Check keyboard, touch targets, rotation, resume and restart. Verify desktop actions are absent. |
+| Phone | On a phone, scroll across weeks in both directions. Jump to a date, check off a task and habit and compare with Day. Verify that only opening Day creates a journal. Try a repeat, a hidden calendar, multiline entry, linked notes, project creation and deletion, and returning to Upcoming and Memo. Check rotation, resume and restart. |
 | Sync | Sync an isolated test vault including plugin data. Edit contacts on the phone and change a desktop setting. Confirm both persist. Try saving a stale task editor after syncing a change and confirm the newer text survives. Avoid concurrent live-vault edits. |
 
 ## GitHub prerelease
 
 1. After approval, push the reviewed commit and tag it with the exact numeric version, for example `0.11.0`. Use a new patch version for each subsequent beta fix.
-2. The [workflow](../.github/workflows/release.yml) tests and builds on pull requests, main and numeric-leading tags. It rejects a tag that differs from the manifest. Only the tag job can create a **draft prerelease**.
+2. The [workflow](../.github/workflows/release.yml) tests and builds on pull requests, main and numeric-leading tags. Successful pushes keep the three verified plugin files in the **eventzoid** artifact for 30 days. It rejects a tag that differs from the manifest. Only the tag job can create a **draft prerelease**.
 3. Inspect the draft, release notes, experimental mobile limitations and source link. Confirm the attached assets are exactly `main.js`, `manifest.json` and `styles.css`, with no vault data. GitHub adds its own source archives.
 4. Publish the prerelease manually when ready. Confirm the published files install in a clean vault, including through [BRAT](https://docs.obsidian.md/plugins/releasing/beta-testing). Record the actual start time and track reports on GitHub.
 
