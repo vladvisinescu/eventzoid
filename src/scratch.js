@@ -70,7 +70,7 @@ class ScratchView extends MarkdownView {
     // Keep Obsidian's native Reading / Editing toggle available without the pane header.
     if (this.modeButtonEl) actions.appendChild(this.modeButtonEl);
     this.newCanvasButton = actions.createEl("button", {
-      cls: "eventzoid-cta", attr: { type: "button" },
+      cls: "eventzoid-cta is-secondary", attr: { type: "button" },
     });
     setIcon(this.newCanvasButton.createSpan({ attr: { "aria-hidden": "true" } }), "layout-dashboard");
     this.newCanvasButton.createSpan({ text: "New canvas" });
