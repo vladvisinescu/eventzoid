@@ -548,11 +548,12 @@ class MobileMemoView extends ItemView {
     setIcon(this.newButton.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     this.newButton.createSpan({ text: "New memo" });
     this.newButton.addEventListener("click", () => this.createNote());
-    const body = this.contentEl.createDiv("eventzoid-inbox-scroll");
+    const body = this.scroller = this.contentEl.createDiv("eventzoid-inbox-scroll");
     this.search = body.createDiv("eventzoid-project-search").createEl("input", {
       attr: { type: "search", placeholder: "Search memos…", "aria-label": "Search memos" },
     });
     this.groups = body.createDiv("eventzoid-scratch-groups");
+    this.search.value = this.plugin.mobileMemoPosition?.query ?? "";
     this.search.addEventListener("input", () => this.renderNotes());
     const { vault } = this.app;
     for (const name of ["create", "modify", "delete", "rename"]) {
@@ -561,6 +562,11 @@ class MobileMemoView extends ItemView {
       }));
     }
     this.renderNotes();
+    body.scrollTop = this.plugin.mobileMemoPosition?.offset ?? 0;
+  }
+
+  async onClose() {
+    this.plugin.mobileMemoPosition = { query: this.search.value, offset: this.scroller.scrollTop };
   }
 
   files() {

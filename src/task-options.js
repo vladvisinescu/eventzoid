@@ -101,6 +101,9 @@ class TaskOptions {
     this.calendarId = this.resolveCalendar(project);
     const current = this.plugin.taskStore.calendars.find(({ id }) => id === this.calendarId);
     calendarLabel(this.tools.calendar, current);
+    if (this.plugin.mobile && current && !this.plugin.isTaskCalendarVisible(current)) {
+      this.tools.calendar.lastElementChild.setText(current.name + " (hidden)");
+    }
     this.tools.calendar.title = (anchor ? "Inherited calendar" : "Task calendar") + (current ? " · " + current.name : "");
     this.tools.calendar.disabled = Boolean(saving || anchor || !current);
     this.tools.tags.disabled = this.tools.schedule.disabled = Boolean(saving);

@@ -1616,9 +1616,12 @@ class EventEditor {
   taskCalendarPicker(parent, selected) {
     const label = parent.createEl("label", { text: "Task calendar" });
     const select = dropdown(label);
-    for (const { id, name } of this.plugin.taskStore.calendars) {
-      select.createEl("option", { text: name, attr: { value: id } });
+    const calendars = this.plugin.taskStore.calendars;
+    for (const item of calendars) {
+      const hidden = this.plugin.mobile && !this.plugin.isTaskCalendarVisible(item);
+      select.createEl("option", { text: item.name + (hidden ? " (hidden)" : ""), attr: { value: item.id } });
     }
+    if (this.plugin.mobile && !selected) selected = calendars.find(item => this.plugin.isTaskCalendarVisible(item))?.id;
     if (selected) select.value = selected;
     return select;
   }
@@ -2155,6 +2158,9 @@ module.exports = class EventZoidPlugin extends Plugin {
 
     if (this.mobile) {
       this.registerTaskViews();
+      this.registerView(VIEW_TYPE, leaf => new mobileAgenda.MobileAgenda(leaf, this));
+      this.addCommand({ id: "open", name: "Open week agenda", callback: () => this.openWeek() });
+      this.addRibbonIcon("calendar-days", "Open EventZoid Week", () => this.openWeek());
       this.registerView(SCRATCH_VIEW_TYPE, leaf => new ScratchView(leaf, this));
       this.projects = new projects.Projects(this, data.projects);
       this.contacts = new contacts.Contacts(this, data.contacts);
@@ -2232,6 +2238,7 @@ module.exports = class EventZoidPlugin extends Plugin {
       const menu = new Menu();
       for (const [label, icon, open] of [
         ["Day", "calendar-1", () => this.openDay()],
+        ["Week", "calendar-days", () => this.openWeek()],
         ["Inbox", "inbox", () => this.openInbox()],
         ["Memo", "notebook-pen", () => this.openMode(SCRATCH_VIEW_TYPE)],
         ["Projects", "folder-kanban", () => this.projects.open()],
@@ -2317,7 +2324,6 @@ module.exports = class EventZoidPlugin extends Plugin {
         workspace.setActiveLeaf(leaf, { focus: false });
         if (tag) leaf.view.showTag(tag);
         else if (focusTask) leaf.view.focusTaskInput();
-        else leaf.view.selectTab("inbox");
       }
     }
   }
@@ -2477,6 +2483,13 @@ module.exports = class EventZoidPlugin extends Plugin {
 
   redraw() {
     this.projects?.refresh();
+    if (this.mobile) {
+      for (const { view } of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+        if (!(view instanceof mobileAgenda.MobileAgenda)) continue;
+        view.eventEditor?.closeHiddenTaskDialog();
+        view.render();
+      }
+    }
     this.contacts?.refresh?.();
     for (const view of this.homeViews?.() ?? []) {
       view.render();

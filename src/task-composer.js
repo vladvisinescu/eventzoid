@@ -23,7 +23,7 @@ class TaskComposer {
     } });
     this.description.addEventListener("keydown", (event) => {
       if (event.isComposing || event.shiftKey) return;
-      if (event.key === "Enter") {
+      if (event.key === "Enter" && !this.plugin.mobile) {
         event.preventDefault();
         this.form.requestSubmit();
       } else if (event.key === "Escape") {

@@ -69,7 +69,9 @@ class DayView extends MarkdownView {
     this.routines.empty();
     this.routineStatus.empty();
     this.setLoading(true);
-    this.heading.setText(dayTitle.format(civilDate(key)));
+    const title = dayTitle.format(civilDate(key));
+    if (this.showDate) this.showDate(key, title);
+    else this.heading.setText(title);
     this.status.setText("Loading day…");
     try {
       this.eventInspector?.hide(false);
@@ -139,6 +141,7 @@ class DayView extends MarkdownView {
     this.scroller = main.createDiv("eventzoid-day-scroll");
     const page = this.scroller.createDiv("eventzoid-day-page");
     this.heading = page.createEl("h2");
+    if (this.plugin.mobile) this.showDate = mobileAgenda.dateControl(this.heading, "Jump to date", key => this.go(key));
     this.status = page.createEl("p", { cls: "eventzoid-muted", attr: { role: "status" } });
     this.sections = page.createDiv("eventzoid-day-sections");
     const notes = this.sections.createEl("section", { cls: "eventzoid-day-journal", attr: { "aria-label": "Daily notes" } });

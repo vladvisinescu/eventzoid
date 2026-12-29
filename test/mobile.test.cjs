@@ -51,8 +51,8 @@ async function mobile() {
 test("the mobile bundle starts with only Obsidian, exposes Inbox and Day and waits for the workspace before opening Day", async () => {
   assert.equal(require("../manifest.json").isDesktopOnly, false);
   const { plugin, views, commands, files } = await mobile();
-  assert.deepEqual([...views.keys()].sort(), ["eventzoid-contacts", "eventzoid-day", "eventzoid-inbox", "eventzoid-projects", "eventzoid-scratch"]);
-  assert.deepEqual([...commands.keys()].sort(), ["contacts", "day", "inbox", "projects", "scratch", "scratch-new", "task-new"]);
+  assert.deepEqual([...views.keys()].sort(), ["eventzoid-contacts", "eventzoid-day", "eventzoid-inbox", "eventzoid-projects", "eventzoid-scratch", "eventzoid-week"]);
+  assert.deepEqual([...commands.keys()].sort(), ["contacts", "day", "inbox", "open", "projects", "scratch", "scratch-new", "task-new"]);
   assert.equal(files.size, 0);
   assert.equal(plugin.google, undefined);
   plugin.onunload();
@@ -180,11 +180,14 @@ test("mobile Memo lists only Markdown memos and opens new files in the native ed
   plugin.onunload();
 });
 
-test("mobile Projects can pin and update existing projects but cannot create or delete them", async () => {
+test("mobile Projects can create, delete, pin and update while respecting concurrent edits", async () => {
   const { plugin, data } = await mobile();
   const project = plugin.projects.find("p");
-  await assert.rejects(plugin.projects.save(null, { title: "New" }), /desktop/);
-  await assert.rejects(plugin.projects.remove(project), /desktop/);
+  await plugin.projects.save(null, { title: "New", description: "", tracker: "" });
+  const added = plugin.projects.active.find(p => p.title === "New");
+  assert.ok(added.id);
+  await plugin.projects.remove(added);
+  assert.equal(plugin.projects.find(added.id), undefined);
   data.projects.push({ id: "other", title: "Other", opaque: 12 });
   await plugin.projects.save(project, { ...project, pinned: true });
   assert.equal(plugin.projects.find("p").pinned, true);
@@ -328,5 +331,62 @@ test("a stale full editor cannot overwrite Markdown changes or move a task back"
   assert.match(entry.calendar.file.data, /Synced/);
   await plugin.taskStore.update(event.shadowId, home, task => task);
   await assert.rejects(save(), /moved/);
+  plugin.onunload();
+});
+
+test("Week combines scheduled local tasks with habit slots, respecting visibility, repeats and midnight", async () => {
+  const { plugin, views, files } = await mobile();
+  const day = "2026-12-07";
+  const calendarId = await plugin.taskStore.create("Work", "#459F9A");
+  await plugin.refreshTaskCalendars();
+  await plugin.createTask({ title: "Overnight", start: day + "T23:45", end: "2026-12-08T01:00", allDay: false }, { calendarId });
+  await plugin.createTask({ title: "Report", start: day, end: day, allDay: true },
+    { calendarId, repeat: { type: "daily", until: "2026-12-09", weekdays: [] } });
+  await plugin.createTask({ title: "Inbox", start: null, end: null, allDay: false }, { calendarId });
+  await plugin.habits.add({ name: "Read", weekdays: [0], day, slots: [{ time: "15:00" }, { window: "morning" }] });
+  await plugin.habits.add({ name: "Walk", weekdays: [0], day, slots: [{ time: null }] });
+  const view = views.get("eventzoid-week")({ app: plugin.app });
+  // Exercise the packaged view's range calculation independently of Obsidian UI.
+  view.center = new Date(2026, 11, 7);
+  const read = async () => {
+    view.days = view.schedule();
+    view.render = () => { view.days = view.schedule(); };
+    await view.loadHabits();
+    return view.days.filter(d => d.key >= day).slice(0, 3).map(d => d.rows);
+  };
+  const [mon, tue] = await read();
+  assert.equal(view.days.length, 35);
+  assert.deepEqual(Array.from(mon, row => row.title), ["Report", "Read", "Read", "Overnight", "Walk"]);
+  assert.equal(mon[1].timing, "Morning");
+  assert.equal(tue[1].event.noteKey, mon[3].event.noteKey);
+  assert.equal(tue[1].timing, "Continues – 01:00");
+  await plugin.setTaskChecked(tue[0].event.shadowId, true, tue[0].event.occurrence);
+  await plugin.habits.setChecked(day, mon[2].habit, "2026-12-07T15:00:00Z");
+  const [first, second, third] = await read();
+  assert.deepEqual([first[0].done, second[0].done, third[0].done], [false, true, false]);
+  assert.deepEqual([first[1].done, first[2].done], [false, true]);
+  plugin.taskVisibility[calendarId] = false;
+  assert.ok((await read()).every(rows => rows.every(row => row.habit)));
+  plugin.taskVisibility[calendarId] = true;
+  plugin.taskStore.calendars[0].isPrivate = true;
+  assert.ok((await read()).every(rows => rows.every(row => row.habit)));
+  assert.equal([...files.keys()].some(path => path.startsWith("EventZoid Days/")), false);
+  plugin.onunload();
+});
+
+test("mobile Inbox keeps the current tab on return and explicitly focuses new task capture", async () => {
+  const { plugin, views } = await mobile();
+  const workspace = plugin.app.workspace;
+  const leaf = { app: plugin.app, getViewState: () => ({ type: "eventzoid-inbox" }), async loadIfDeferred() {} };
+  const view = leaf.view = views.get("eventzoid-inbox")(leaf);
+  view.tab = "tags";
+  view.selectTab = tab => { view.tab = tab; };
+  workspace.getLeavesOfType = () => [leaf];
+  workspace.revealLeaf = async () => {};
+  workspace.setActiveLeaf = () => {};
+  await plugin.openInbox();
+  assert.equal(view.tab, "tags");
+  await plugin.openInbox({ focusTask: true });
+  assert.equal(view.tab, "inbox");
   plugin.onunload();
 });

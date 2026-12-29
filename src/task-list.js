@@ -196,14 +196,21 @@ class TaskList {
     card.createSpan({ cls: "eventzoid-day-task-meta", text: details.join(" · ") });
     if (!isReschedulePreview && !this.inspector) {
       const canAddSubtask = !event.series && !this.flat && (!this.projectId || this.bottomComposer);
-      if (this.plugin.mobile && !canAddSubtask) return row;
       const actions = surface.createDiv("eventzoid-day-task-actions");
+      if (this.plugin.mobile) {
+        const more = actions.createEl("button", {
+          cls: "eventzoid-task-text-action", attr: { type: "button", "aria-label": "Actions for " + title },
+        });
+        setIcon(more, "ellipsis");
+        more.addEventListener("click", () => mobileAgenda.taskMenu(this.owner, event, eventDay, more,
+          canAddSubtask ? () => this.openSubtaskComposer(node, day, more) : null));
+        return row;
+      }
       for (const [label, icon, accessibleLabel, run] of [
         ["Add sub-task", "list-plus", "Add sub-task to " + title, (button) => this.openSubtaskComposer(node, day, button)],
         ["Edit task", "pencil", "Edit task " + title, () => this.plugin.eventEditorFor(this.owner).chooseScope(event, "edit")],
       ]) {
         if (icon === "list-plus" && !canAddSubtask) continue;
-        if (this.plugin.mobile && icon === "pencil") continue;
         const button = actions.createEl("button", {
           cls: "eventzoid-task-text-action",
           attr: { type: "button", title: label, "aria-label": accessibleLabel },

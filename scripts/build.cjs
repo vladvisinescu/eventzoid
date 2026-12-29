@@ -38,6 +38,7 @@ const bundle = [
   bundleModule("task-options", "taskOptions"), bundleModule("task-composer", "taskComposer"), bundleModule("task-list", "taskList"), bundleModule("day"), bundleModule("inbox"),
   bundleModule("note-tasks", "noteTasks"), bundleModule("task-calendars", "taskCalendars"), desktop("workspaces"), bundleModule("projects"), bundleModule("contacts"),
   desktop("todoist"), desktop("zoho"), desktop("integrations"),
+  bundleModule("mobile-agenda", "mobileAgenda", "Platform.isMobile && "),
   bundleModule("overview"), desktop("brain-dump", "brainDump"), desktop("home"),
   desktop("event-links-prototype", "eventLinksPrototype"),
   `(() => {\n${read("main.js")}\n})();`, notices([mobileIdentifiers]),

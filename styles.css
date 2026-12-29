@@ -5095,3 +5095,165 @@ body.is-mobile .eventzoid-inbox-view input[type="search"] { font-size: 16px; }
   body.is-mobile .eventzoid-inbox-view > .eventzoid-day-section-toolbar { padding-inline: 5px; gap: 3px; }
   body.is-mobile .eventzoid-inbox-tabs button { font-size: 12px; padding-inline: 3px; }
 }
+
+/* Mobile agenda. Date and completion targets stay separate from the editor. */
+body.is-mobile .workspace-leaf-content[data-type="eventzoid-week"] .view-content.eventzoid-agenda {
+  --eventzoid-inbox-inset: 10px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+  padding: 0;
+  background: var(--background-primary);
+  color: var(--text-normal);
+}
+
+.eventzoid-agenda .eventzoid-day-section-toolbar { justify-content: flex-start; }
+.eventzoid-agenda .eventzoid-day-section-toolbar > :last-child { margin-inline-start: auto; }
+.eventzoid-day-view .eventzoid-date-jump {
+  display: inline-flex;
+  position: relative;
+  align-items: center;
+  min-height: 44px;
+  min-width: 0;
+  gap: 5px;
+  color: var(--text-normal);
+  font: inherit;
+}
+.eventzoid-date-jump:focus-within { outline: 2px solid var(--interactive-accent); }
+.eventzoid-date-jump svg { width: 15px; height: 15px; color: var(--text-muted); }
+.eventzoid-day-view .eventzoid-date-jump input[type="date"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  font-size: 16px;
+  padding: 0;
+}
+.eventzoid-agenda-scroll {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overflow-anchor: none;
+  position: relative;
+  padding: 0 0 max(36px, env(safe-area-inset-bottom));
+}
+.eventzoid-agenda-day {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  align-items: start;
+  padding: 7px 12px 7px 6px;
+  gap: 4px;
+}
+.eventzoid-agenda-week {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+.eventzoid-agenda-week::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background-color: var(--background-modifier-border);
+}
+.eventzoid-agenda-scroll button:not(.clickable-icon) {
+  background: transparent;
+  white-space: normal;
+  height: auto;
+  padding: 0;
+  min-height: 44px;
+  border: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+}
+.eventzoid-agenda-rail {
+  display: grid;
+  position: sticky;
+  top: 4px;
+  justify-items: center;
+}
+.eventzoid-agenda-scroll button.eventzoid-agenda-date {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+  width: 100%;
+}
+.eventzoid-agenda-date strong {
+  font-size: 18px;
+  font-weight: 550;
+  color: var(--text-normal);
+  line-height: 32px;
+  min-width: 32px;
+  border-radius: 50%;
+}
+.eventzoid-agenda-day.is-today strong {
+  color: var(--text-on-accent);
+  background: var(--interactive-accent);
+}
+.eventzoid-agenda-list { display: grid; gap: 6px; }
+.eventzoid-agenda-day.is-empty .eventzoid-agenda-list {
+  display: flex;
+  align-items: center;
+}
+.eventzoid-agenda-day.is-empty .eventzoid-agenda-list::before {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed var(--background-modifier-border);
+}
+.eventzoid-agenda-item {
+  --agenda-color: var(--interactive-accent);
+  display: flex;
+  border-radius: 10px;
+  border-inline-start: 3px solid var(--agenda-color);
+  background-color: color-mix(in srgb, var(--agenda-color) 17%, var(--background-primary));
+  font-size: var(--font-ui-medium);
+}
+.eventzoid-agenda-item > label { display: flex; align-items: center; min-width: 42px; }
+.eventzoid-agenda-item > label:only-child { flex: 1; }
+.eventzoid-agenda-item input[type="checkbox"] {
+  width: 21px;
+  height: 21px;
+  flex-shrink: 0;
+  margin: 0 10px;
+}
+.eventzoid-agenda-scroll .eventzoid-agenda-item .eventzoid-agenda-body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+  padding: 10px 6px 10px 0;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  font-weight: 550;
+}
+.eventzoid-agenda-body small {
+  color: color-mix(in srgb, var(--text-normal) 80%, var(--background-primary));
+  font-size: 12px;
+  font-weight: 400;
+}
+.eventzoid-agenda-item.is-done .eventzoid-agenda-body > span { text-decoration: line-through; color: var(--text-muted); }
+.eventzoid-agenda-scroll button.clickable-icon {
+  align-self: stretch;
+  height: auto;
+  min-height: 44px;
+  width: 40px;
+  padding: 0;
+  flex: none;
+}
+body.is-mobile .eventzoid-day-view :is(button.eventzoid-upcoming-add, button.eventzoid-task-composer-close) {
+  min-height: 42px;
+  min-width: 42px;
+}
+body.is-mobile .eventzoid-day-view .eventzoid-task-composer textarea:not([hidden]) { min-height: 62px; }

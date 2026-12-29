@@ -234,7 +234,6 @@ class Projects extends Directory {
   get active() { return this.records.filter(p => stateOf(p) === "Active"); }
 
   save(previous, fields) {
-    if (this.plugin.mobile && !previous) return Promise.reject(new Error("Create projects on desktop."));
     return this.write(previous, state => {
       if (previous && !state.projects.includes(previous)) throw new Error("This project changed. Reopen it before saving.");
       const title = fields.title.trim();
@@ -260,7 +259,6 @@ class Projects extends Directory {
   }
 
   remove(project) {
-    if (this.plugin.mobile) return Promise.reject(new Error("Delete projects on desktop."));
     return this.write(project, state => {
       if (!state.projects.includes(project)) throw new Error("This project changed. Reopen it before deleting.");
       state.projects = state.projects.filter(p => p !== project);
@@ -367,11 +365,12 @@ class DirectoryView extends ItemView {
   async onClose() { this.eventInspector?.dispose(); }
 
   show(id) {
+    if (this.plugin.mobile && !this.selected && !this.editing) this.listOffset = this.scroller.scrollTop;
     this.editing = false;
     this.selected = id;
     this.eventInspector?.hide(false);
     this.render();
-    this.scroller.scrollTop = 0;
+    this.scroller.scrollTop = this.plugin.mobile && !id ? this.listOffset ?? 0 : 0;
   }
 
   refresh() {
@@ -444,6 +443,7 @@ class DirectoryView extends ItemView {
   }
 
   edit(record) {
+    if (this.plugin.mobile && !this.selected) this.listOffset = this.scroller.scrollTop;
     const noun = this.noun;
     this.editing = true;
     this.toolbar.empty();
@@ -476,7 +476,7 @@ class DirectoryView extends ItemView {
         restore?.();
       } finally { busy = false; }
     };
-    if (record && !(this.plugin.mobile && this.directory.taskKey === "projectId")) {
+    if (record) {
       const confirm = form.createDiv("eventzoid-project-confirm");
       confirm.hidden = true;
       confirm.createEl("p", { text: "Delete “" + record.title + "”? Its tasks will stay in their calendars." });
@@ -522,12 +522,12 @@ class ProjectsView extends DirectoryView {
     const projects = this.directory;
     const heading = this.toolbar.createEl("h3", { text: "Projects" });
     heading.createSpan({ text: String(projects.records.length) });
-    if (!this.plugin.mobile) action(this.toolbar, "New project", () => this.edit(), "plus", "eventzoid-cta is-compact");
+    action(this.toolbar, "New project", () => this.edit(), "plus", "eventzoid-cta is-compact");
     if (!projects.records.length) {
       const empty = this.scroller.createDiv("eventzoid-project-empty");
       setIcon(empty.createDiv(), ICON);
       empty.createEl("strong", { text: "No projects yet" });
-      empty.createEl("p", { text: this.plugin.mobile ? "Projects created on desktop will appear here." : "Create a project, then pin it to keep it in sight in Day." });
+      empty.createEl("p", { text: "Create a project, then pin it to keep it in sight in Day." });
       return;
     }
     this.search((list, query) => {
