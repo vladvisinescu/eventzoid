@@ -1,6 +1,12 @@
 # Releasing EventZoid
 
-The first public beta is planned for **0.11.0**. Keep mobile experimental and the version numeric. A local build, tag or GitHub draft does not start the beta period. Record the UTC publication time and URL when the first prerelease goes public.
+The first public beta, [0.11.0](https://github.com/vladvisinescu/eventzoid/releases/tag/0.11.0), was published on **2026-12-30 at 08:43:15 UTC**. The beta period starts at publication. Keep versions numeric and mobile experimental.
+
+### 0.11.0 verification
+
+- All 186 tests passed. The three public downloads matched the clean build byte for byte.
+- BRAT 2.2.0 installed and enabled 0.11.0 using **Latest version** in a fresh Obsidian 1.16.2 desktop vault. Week opened, and a completed Inbox task survived disabling and re-enabling EventZoid.
+- Chromium previews at 320, 390 and 430 px confirmed the textured task edges and checkbox alignment. Physical phone, sync, upgrade and minimum-version checks remain open.
 
 ## Before publishing a beta
 
