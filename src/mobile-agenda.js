@@ -199,7 +199,8 @@ class MobileAgenda extends ItemView {
   row(list, key, { habit, event, title, timing, done }) {
     const item = list.createDiv("eventzoid-agenda-item");
     const id = habit ? key + habit.key : event.noteKey;
-    if (event?.color) item.style.setProperty("--agenda-color", event.color);
+    item.toggleClass("is-task-event", Boolean(event));
+    if (event?.color) item.style.setProperty("--eventzoid-event-color", event.color);
     item.toggleClass("is-done", done);
     const label = item.createEl("label");
     const check = label.createEl("input", { attr: { type: "checkbox", "aria-label": title + " · " + key + " · " + timing } });
