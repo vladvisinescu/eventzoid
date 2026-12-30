@@ -2,18 +2,28 @@
 
 EventZoid is a daily planner for Obsidian. Capture tasks in Inbox, schedule them in Week, and use Day to work through your tasks, track habits and write your journal. Projects, contacts, memos and saved layouts share the same vault. The core planner works offline without an account.
 
-**0.11.0 is a beta candidate.** Requires Obsidian 1.11.5 or later. Desktop has the full workspace. [Mobile](#mobile) is experimental and has a smaller set of views.
+**[0.11.0 is a public beta](https://github.com/vladvisinescu/eventzoid/releases/tag/0.11.0)** for Obsidian 1.11.5 or later. Desktop has the full workspace. [Mobile](#mobile) is experimental.
 
 ![Day with a journal, habits and tasks alongside the Platform 42 project](docs/screenshots/day-and-projects.png)
 
 ## Install and start
 
-1. Sign in to GitHub and choose the newest [successful build on main](https://github.com/vladvisinescu/eventzoid/actions/workflows/release.yml?query=branch%3Amain+status%3Asuccess+event%3Apush). Under **Artifacts**, download **eventzoid**.
-2. Unzip the download. Copy the folder containing `main.js`, `manifest.json` and `styles.css` to `<vault>/.obsidian/plugins/eventzoid/`. Use a test vault first. For updates, disable EventZoid and replace only those three files to keep your settings.
-3. In Obsidian, enable **EventZoid** under **Settings → Community plugins**. Search the command palette for **EventZoid: Open Inbox**.
-4. Type `Review pull request tomorrow at 9 #work` and save. Name your first task calendar when prompted. Open **Day** and select tomorrow to see the task.
+### BRAT (recommended)
 
-These are development builds. If the artifact has expired, [build from source](#build-and-test). Once a beta is published, you can install it with [BRAT](https://github.com/TfTHacker/obsidian42-brat) using `vladvisinescu/eventzoid`.
+Start in a test vault. [BRAT](https://github.com/TfTHacker/obsidian42-brat) installs EventZoid from GitHub and can keep it updated as new betas are published.
+
+1. In Obsidian, open **Settings → Community plugins → Browse**. Install and enable **BRAT**.
+2. Open the command palette and search for **BRAT** → **Add a beta plugin for testing**.
+3. Paste `vladvisinescu/eventzoid` and choose **Latest version** to follow updates. Choose **0.11.0** instead to stay on this beta.
+4. Select **Add plugin**, then check that **EventZoid** is enabled under **Settings → Community plugins**.
+
+### Manual installation
+
+Download `main.js`, `manifest.json` and `styles.css` from the same [GitHub release](https://github.com/vladvisinescu/eventzoid/releases/tag/0.11.0). Put them directly in `<vault>/.obsidian/plugins/eventzoid/`, restart Obsidian and enable EventZoid. When updating, disable the plugin and replace only those three files so your settings stay intact.
+
+### Try your first task
+
+Search the command palette for **EventZoid: Open Inbox**. Type `Review pull request tomorrow at 9 #work` and save. Name your first task calendar when prompted. Open **Day** and select tomorrow to see the task.
 
 ## Mobile
 
